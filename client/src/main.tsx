@@ -1,6 +1,6 @@
 import React,{useEffect,useState,useRef,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {LayoutDashboard,Globe,Package,Palette,QrCode,LogOut,Plus,Check,ChevronDown,ExternalLink,Menu,X,Search,Store as StoreIcon,ShieldCheck,Clock,Copy,Download,Trash2,Upload,AlertCircle,RefreshCw,CreditCard} from 'lucide-react';
+import {LayoutDashboard,Globe,Package,Palette,QrCode,LogOut,Plus,Check,ChevronDown,ExternalLink,Menu,X,Search,Store as StoreIcon,ShieldCheck,Clock,Copy,Download,Trash2,Upload,AlertCircle,RefreshCw,CreditCard,User as UserIcon,Lock,Eye,EyeOff,Mail} from 'lucide-react';
 import QRCode from 'qrcode';
 import {api,ApiError,uploadImageFile} from './api';
 import {emptyProfile,emptyStock,slugify,dateLabel,fresh,publicUrl,runtime,configureRuntime,type RuntimeConfig,type Profile,type Stock,type Store,type User} from './types';
@@ -19,7 +19,7 @@ const fmtErr=(e:unknown)=>e instanceof Error?e.message:'Something went wrong.';
 function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initialMode?:'login'|'signup';onBack?:()=>void}){
  const resetToken=new URLSearchParams(window.location.search).get('reset')??'';
  const [mode,setMode]=useState<'login'|'signup'|'forgot'|'reset'>(resetToken?'reset':initialMode);
- const [error,setError]=useState(''),[notice,setNotice]=useState(''),[devUrl,setDevUrl]=useState(''),[busy,setBusy]=useState(false);
+ const [error,setError]=useState(''),[notice,setNotice]=useState(''),[devUrl,setDevUrl]=useState(''),[busy,setBusy]=useState(false),[showPw,setShowPw]=useState(false);
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError('');setNotice('');setDevUrl('');
   const f=new FormData(e.currentTarget);
@@ -36,62 +36,37 @@ function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initial
   }catch(e){setError(fmtErr(e))}finally{setBusy(false)}
  }
  const signup=mode==='signup';
- return <div className="auth-v2">
-  <div className="auth-v2-left">
-   <header className="auth-v2-brand">{onBack?<button type="button" className="auth-v2-home" onClick={onBack} aria-label="Back to home"><Brand/></button>:<Brand/>}</header>
-   <div className="auth-v2-card">
-    <span className="auth-v2-eyebrow">PHARMACY WEBSITE BUILDER</span>
-    <h1>{mode==='signup'?'Create your account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Welcome back'}</h1>
-    <p className="auth-v2-sub">{mode==='signup'?'Launch your pharmacy website in minutes.':mode==='forgot'?'We’ll help you regain access to your store.':mode==='reset'?'Choose a strong password (12+ characters).':'Sign in to manage your pharmacy website & stock.'}</p>
-    <form onSubmit={submit} className="auth-v2-form">
-     <ErrorBox error={error}/>
-     {notice&&<div className="notice success" role="status"><Check size={18}/><span>{notice}</span></div>}
-     {devUrl&&<div className="notice"><a className="text-link" href={devUrl}>Open dev reset link</a></div>}
-     {signup&&<Field label="Full name"><input name="name" required maxLength={100} placeholder="e.g. Rajesh Kumar" autoComplete="name"/></Field>}
-     {mode!=='reset'&&<Field label="Email address"><input name="email" type="email" required placeholder="you@pharmacy.in" autoComplete="email"/></Field>}
-     {mode!=='forgot'&&<label className="field">
-      <div className="auth-v2-label-row">
-       <span>{mode==='reset'?'New password':'Password'}</span>
-       {mode==='login'&&<button type="button" className="auth-v2-forgot" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot password?</button>}
-      </div>
-      <input name="password" type="password" required minLength={signup||mode==='reset'?12:1} maxLength={128} placeholder={signup||mode==='reset'?'Minimum 12 characters':'Enter your password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/>
-     </label>}
-     <button className="auth-v2-submit" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Create account':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Sign in'}</button>
-    </form>
-    <div className="auth-v2-switch">
-     <span>{mode==='signup'?'Already have an account?':mode==='login'?'New to Urbexon?':'Remembered your password?'}</span>
-     <button type="button" className="text-link" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('');setNotice('');setDevUrl('')}}>{mode==='login'?'Create free account':'Sign in'}</button>
+ return <div className="ax-bg">
+  <div className="ax-card">
+   <div className="ax-left">
+    <div className="ax-top">
+     {onBack?<button type="button" className="ax-home" onClick={onBack} aria-label="Back to home"><span className="ax-cross">+</span><span>urbexon.</span></button>:<div className="ax-home static"><span className="ax-cross">+</span><span>urbexon.</span></div>}
     </div>
+    <div className="ax-form-wrap">
+     <h1>{mode==='signup'?'Create account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Login'}</h1>
+     <p className="ax-sub">{mode==='signup'?'Join the Urbexon Pharmacy Platform':mode==='forgot'?'Enter your email to get a reset link':mode==='reset'?'Set a strong password (12+ characters)':'Welcome to Urbexon Pharmacy Platform'}</p>
+     <form onSubmit={submit} className="ax-form">
+      <ErrorBox error={error}/>
+      {notice&&<div className="notice success" role="status"><Check size={17}/><span>{notice}</span></div>}
+      {devUrl&&<div className="notice"><a className="text-link" href={devUrl}>Open dev reset link</a></div>}
+      {signup&&<div className="ax-input"><UserIcon size={16}/><input name="name" required maxLength={100} placeholder="Your full name" autoComplete="name"/></div>}
+      {mode!=='reset'&&<div className="ax-input"><Mail size={16}/><input name="email" type="email" required placeholder="Username or email" autoComplete="email"/></div>}
+      {mode!=='forgot'&&<div className="ax-input"><Lock size={16}/><input name="password" type={showPw?'text':'password'} required minLength={signup||mode==='reset'?12:1} maxLength={128} placeholder={signup||mode==='reset'?'Password (12+ characters)':'Password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/><button type="button" className="ax-eye" aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)}>{showPw?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>}
+      {mode==='login'&&<div className="ax-forgot-row"><button type="button" className="ax-link" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot?</button></div>}
+      <button className="ax-btn" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Create account':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Login'}</button>
+     </form>
+     <p className="ax-switch">
+      {mode==='signup'?'Already have an account?':'New to Urbexon?'} <button type="button" className="ax-link" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('');setNotice('');setDevUrl('')}}>{mode==='login'?'Create account':'Login'}</button>
+     </p>
+    </div>
+    <p className="ax-foot">Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></p>
    </div>
-   <footer className="auth-v2-foot">Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></footer>
-  </div>
-  <div className="auth-v2-right">
-   <div className="auth-v2-glow" aria-hidden="true"/>
-   <div className="auth-v2-showcase">
-    <span className="auth-v2-pill"><ShieldCheck size={14}/> Trusted by modern pharmacies</span>
-    <h2>Your pharmacy.<br/>Online, in minutes.</h2>
-    <p>Publish your drug licence, registered pharmacist profile, and live medicine stock on a clean, mobile-ready website with its own QR code.</p>
-    <div className="auth-v2-mock">
-     <div className="auth-v2-mock-bar"><i/><i/><i/><span>balajimedical.urbexon.in</span></div>
-     <div className="auth-v2-mock-hero">
-      <img src="/default-hero-banner.jpg" alt="Pharmacy storefront preview"/>
-      <div className="auth-v2-mock-overlay">
-       <span className="auth-v2-mock-tag">LIVE STORE</span>
-       <strong>Your Medical Store</strong>
-       <small>Licence disclosed · Stock updated</small>
-      </div>
-     </div>
-     <div className="auth-v2-mock-foot">
-      <div><ShieldCheck size={15}/><span>Licence &amp; Pharmacist</span></div>
-      <div><Package size={15}/><span>Live Stock List</span></div>
-      <div><QrCode size={15}/><span>Counter QR</span></div>
-     </div>
-    </div>
-    <div className="auth-v2-features">
-     <span><Check size={14}/> Starter, Pro &amp; Premium themes</span>
-     <span><Check size={14}/> WhatsApp medicine enquiries</span>
-     <span><Check size={14}/> Zero coding needed</span>
-    </div>
+   <div className="ax-right">
+    <svg className="ax-wave" viewBox="0 0 180 600" preserveAspectRatio="none" aria-hidden="true">
+     <path d="M120 0 C30 140, 150 260, 72 400 C26 480, 96 545, 180 600 L0 600 L0 0 Z" fill="#dbe6fb"/>
+     <path d="M98 0 C10 145, 132 265, 54 405 C8 485, 76 548, 165 600 L0 600 L0 0 Z" fill="#ffffff"/>
+    </svg>
+    <img src="/auth-pharmacist.jpg" alt="Pharmacist platform illustration" className="ax-art"/>
    </div>
   </div>
  </div>
