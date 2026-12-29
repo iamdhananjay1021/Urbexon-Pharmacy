@@ -10,7 +10,7 @@ import AdminPanel from './AdminPanel';
 import PublicStorefront from './PublicStorefront';
 import './style.css';
 
-const Brand=()=> <div className="brand"><div className="brand-icon"><span/><span/></div><div><strong>urbexon<span>.</span></strong><small>Pharmacy</small></div></div>;
+const Brand=()=> <div className="brand"><div className="brand-icon"><Plus size={20} strokeWidth={2.8}/></div><div><strong>urbexon<span>.</span></strong><small>Pharmacy</small></div></div>;
 function ErrorBox({error}:{error:string}){return error?<div className="notice error" role="alert"><AlertCircle size={18}/><span>{error}</span></div>:null}
 function Field({label,children,hint}:{label:string;children:ReactNode;hint?:string}){return <label className="field"><span>{label}</span>{children}{hint&&<small>{hint}</small>}</label>}
 function Btn({children,kind='primary',...props}:React.ButtonHTMLAttributes<HTMLButtonElement>&{kind?:string}){return <button className={'btn '+kind} {...props}>{children}</button>}
@@ -35,7 +35,65 @@ function Auth({onUser}:{onUser:(u:User)=>void}){
   }catch(e){setError(fmtErr(e))}finally{setBusy(false)}
  }
  const signup=mode==='signup';
- return <div className="auth"><div className="auth-panel"><Brand/><div className="auth-content"><div className="eyebrow">PHARMACY WEBSITE BUILDER</div><h1>{mode==='signup'?'Create your account':mode==='forgot'?'Reset your password':mode==='reset'?'Choose a new password':'Welcome back'}</h1><p>{mode==='signup'?'Launch a website for your medical store.':mode==='forgot'?'Enter your email address to request a password reset link.':mode==='reset'?'Set a strong password (at least 12 characters).':'Sign in to manage your pharmacy website.'}</p><form onSubmit={submit} className="form-stack"><ErrorBox error={error}/>{notice&&<div className="notice success" role="status"><Check size={18}/><span>{notice}</span></div>}{devUrl&&<div className="notice"><a className="text-link" href={devUrl}>Open dev reset link</a></div>}{signup&&<Field label="Your name"><input name="name" required maxLength={100} autoComplete="name"/></Field>}{mode!=='reset'&&<Field label="Email address"><input name="email" type="email" required autoComplete="email"/></Field>}{mode!=='forgot'&&<Field label={mode==='reset'?'New password':'Password'} hint={signup||mode==='reset'?'At least 12 characters.':undefined}><input name="password" type="password" required minLength={signup||mode==='reset'?12:1} maxLength={128} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/></Field>}<Btn disabled={busy}>{busy?'Please wait…':mode==='signup'?'Create account':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Sign in'}</Btn></form>{mode==='login'&&<p className="auth-switch"><button className="text-link" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot password?</button></p>}<p className="auth-switch">{mode==='signup'?'Already have an account?':mode==='login'?'New to Urbexon?':'Back to sign in?'} <button className="text-link" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('');setNotice('');setDevUrl('')}}>{mode==='login'?'Create account':'Sign in'}</button></p></div><small className="muted">Urbexon Software Solutions LLP</small></div><div className="auth-visual"><div className="auth-copy"><h2>Your pharmacy.<br/>Online, in minutes.</h2><p>One place to publish your store information and keep your medicine stock up to date.</p><div className="sample-site"><div className="sample-bar"><span/><span/><span/><span>pharmacy website preview</span></div><div className="sample-body"><div className="sample-plus">+</div><strong>Your Medical Store</strong><small>Store & pharmacist information</small><div className="sample-rule"/><div className="sample-line"/><div className="sample-line short"/><div className="sample-rule"/><div className="sample-stock"><Package size={17}/> Medicine stock</div></div></div></div></div></div>
+ return <div className="auth-v2">
+  <div className="auth-v2-left">
+   <header className="auth-v2-brand"><Brand/></header>
+   <div className="auth-v2-card">
+    <span className="auth-v2-eyebrow">PHARMACY WEBSITE BUILDER</span>
+    <h1>{mode==='signup'?'Create your account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Welcome back'}</h1>
+    <p className="auth-v2-sub">{mode==='signup'?'Launch your pharmacy website in minutes.':mode==='forgot'?'We’ll help you regain access to your store.':mode==='reset'?'Choose a strong password (12+ characters).':'Sign in to manage your pharmacy website & stock.'}</p>
+    <form onSubmit={submit} className="auth-v2-form">
+     <ErrorBox error={error}/>
+     {notice&&<div className="notice success" role="status"><Check size={18}/><span>{notice}</span></div>}
+     {devUrl&&<div className="notice"><a className="text-link" href={devUrl}>Open dev reset link</a></div>}
+     {signup&&<Field label="Full name"><input name="name" required maxLength={100} placeholder="e.g. Rajesh Kumar" autoComplete="name"/></Field>}
+     {mode!=='reset'&&<Field label="Email address"><input name="email" type="email" required placeholder="you@pharmacy.in" autoComplete="email"/></Field>}
+     {mode!=='forgot'&&<label className="field">
+      <div className="auth-v2-label-row">
+       <span>{mode==='reset'?'New password':'Password'}</span>
+       {mode==='login'&&<button type="button" className="auth-v2-forgot" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot password?</button>}
+      </div>
+      <input name="password" type="password" required minLength={signup||mode==='reset'?12:1} maxLength={128} placeholder={signup||mode==='reset'?'Minimum 12 characters':'Enter your password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/>
+     </label>}
+     <button className="auth-v2-submit" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Create account':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Sign in'}</button>
+    </form>
+    <div className="auth-v2-switch">
+     <span>{mode==='signup'?'Already have an account?':mode==='login'?'New to Urbexon?':'Remembered your password?'}</span>
+     <button type="button" className="text-link" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('');setNotice('');setDevUrl('')}}>{mode==='login'?'Create free account':'Sign in'}</button>
+    </div>
+   </div>
+   <footer className="auth-v2-foot">© {new Date().getFullYear()} Urbexon Software Solutions LLP</footer>
+  </div>
+  <div className="auth-v2-right">
+   <div className="auth-v2-glow" aria-hidden="true"/>
+   <div className="auth-v2-showcase">
+    <span className="auth-v2-pill"><ShieldCheck size={14}/> Trusted by modern pharmacies</span>
+    <h2>Your pharmacy.<br/>Online, in minutes.</h2>
+    <p>Publish your drug licence, registered pharmacist profile, and live medicine stock on a clean, mobile-ready website with its own QR code.</p>
+    <div className="auth-v2-mock">
+     <div className="auth-v2-mock-bar"><i/><i/><i/><span>balajimedical.urbexon.in</span></div>
+     <div className="auth-v2-mock-hero">
+      <img src="/default-hero-banner.jpg" alt="Pharmacy storefront preview"/>
+      <div className="auth-v2-mock-overlay">
+       <span className="auth-v2-mock-tag">LIVE STORE</span>
+       <strong>Your Medical Store</strong>
+       <small>Licence disclosed · Stock updated</small>
+      </div>
+     </div>
+     <div className="auth-v2-mock-foot">
+      <div><ShieldCheck size={15}/><span>Licence &amp; Pharmacist</span></div>
+      <div><Package size={15}/><span>Live Stock List</span></div>
+      <div><QrCode size={15}/><span>Counter QR</span></div>
+     </div>
+    </div>
+    <div className="auth-v2-features">
+     <span><Check size={14}/> Starter, Pro &amp; Premium themes</span>
+     <span><Check size={14}/> WhatsApp medicine enquiries</span>
+     <span><Check size={14}/> Zero coding needed</span>
+    </div>
+   </div>
+  </div>
+ </div>
 }
 function CreateStore({onCreate,onCancel}:{onCreate:(s:Store)=>void;onCancel?:()=>void}){
  const [name,setName]=useState(''),[slug,setSlug]=useState(''),[manual,setManual]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
