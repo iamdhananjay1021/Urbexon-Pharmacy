@@ -1,0 +1,18 @@
+import mongoose from 'mongoose';
+const {Schema}=mongoose;
+const adminEventSchema=new Schema({actor:{type:Schema.Types.ObjectId,required:true},actorName:{type:String,required:true},action:{type:String,required:true},reason:{type:String,required:true},before:{type:String,required:true},after:{type:String,required:true},at:{type:Date,required:true}},{_id:true});
+const userSchema=new Schema({name:{type:String,required:true},email:{type:String,required:true,unique:true},passwordHash:{type:String,required:true},role:{type:String,enum:['owner','superadmin'],default:'owner',index:true},disabledAt:{type:Date,default:null},disableReason:{type:String,default:''},revision:{type:Number,default:0},adminEvents:{type:[adminEventSchema],default:[]}},{timestamps:true});
+const sessionSchema=new Schema({tokenHash:{type:String,unique:true,required:true},userId:{type:Schema.Types.ObjectId,required:true,index:true},userRevision:{type:Number,default:0},expiresAt:{type:Date,required:true}},{timestamps:true});
+sessionSchema.index({expiresAt:1},{expireAfterSeconds:0});
+const storeSchema=new Schema({owner:{type:Schema.Types.ObjectId,required:true,index:true},slug:{type:String,required:true,unique:true},slot:{type:Number,min:0,max:19},moderation:{type:String,enum:['active','suspended'],default:'active',index:true},moderationReason:{type:String,default:''},review:{type:String,enum:['pending','reviewed','needs_changes'],default:'pending',index:true},reviewReason:{type:String,default:''},adminEvents:{type:[adminEventSchema],default:[]},profile:{type:Schema.Types.Mixed,required:true},stock:{type:[Schema.Types.Mixed],default:[]},stockUpdatedAt:{type:Date,default:null},published:{type:Schema.Types.Mixed,default:null},publishedAt:{type:Date,default:null},version:{type:Number,default:0}},{timestamps:true,minimize:false});
+storeSchema.index({owner:1,slot:1},{unique:true,partialFilterExpression:{slot:{$exists:true}}});
+export const User=mongoose.model('User',userSchema);
+export const Session=mongoose.model('Session',sessionSchema);
+export const Store=mongoose.model('Store',storeSchema);
+const billingSchema=new Schema({storeId:{type:Schema.Types.ObjectId,required:true,unique:true},owner:{type:Schema.Types.ObjectId,required:true,index:true},plan:{type:String,enum:['monthly','annual'],required:true},planId:{type:String,required:true},pendingPlan:{type:String,enum:['monthly','annual'],default:null},pendingPlanEffectiveAt:{type:Date,default:null},attempt:{type:String,required:true,unique:true},providerId:{type:String,unique:true,sparse:true},status:{type:String,required:true},checkoutUrl:{type:String,default:null},paidUntil:{type:Date,default:null},paidCount:{type:Number,default:0},creditedCount:{type:Number,default:0},cancelRequested:{type:Boolean,default:false},revision:{type:Number,default:0}},{timestamps:true});
+export const Billing=mongoose.model('Billing',billingSchema);
+const auditSchema=new Schema({storeId:{type:Schema.Types.ObjectId,required:true,index:true},providerId:{type:String,required:true},event:{type:String,required:true},eventId:{type:String,required:true,unique:true},status:{type:String,required:true},paidUntil:{type:Date,default:null},outcome:{type:String,enum:['processed','failed'],default:'processed'},error:{type:String,default:''}},{timestamps:true});
+export const BillingAudit=mongoose.model('BillingAudit',auditSchema);
+const passwordResetSchema=new Schema({userId:{type:Schema.Types.ObjectId,required:true,index:true},tokenHash:{type:String,required:true,unique:true},expiresAt:{type:Date,required:true},usedAt:{type:Date,default:null}},{timestamps:true});
+passwordResetSchema.index({expiresAt:1},{expireAfterSeconds:0});
+export const PasswordReset=mongoose.model('PasswordReset',passwordResetSchema);

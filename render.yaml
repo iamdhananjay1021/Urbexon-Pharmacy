@@ -1,0 +1,60 @@
+services:
+  - type: web
+    name: urbexon-pharmacy-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: APP_ORIGIN
+        value: https://pharmacy.urbexon.in
+      - key: API_HOST
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: BILLING_ENABLED
+        value: "false"
+      - key: BILLING_REQUIRED
+        value: "false"
+      - key: BILLING_GRACE_DAYS
+        value: "7"
+      - key: BILLING_AUTO_UNPUBLISH
+        value: "false"
+      - key: BILLING_MONTHLY_PAISE
+        value: "29900"
+      - key: BILLING_ANNUAL_PAISE
+        value: "299900"
+      - key: BILLING_GST_PERCENT
+        value: "18"
+      - key: BILLING_LEGAL_NAME
+        value: Urbexon Software Solutions LLP
+      - key: BILLING_GSTIN
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_MONTHLY_PLAN_ID
+        sync: false
+      - key: RAZORPAY_ANNUAL_PLAN_ID
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: CLOUDINARY_FOLDER
+        value: urbexon-pharmacy
+      - key: RESERVED_SUBDOMAINS
+        value: software,minutes,hour,pharmacy,admin,api,www,mail

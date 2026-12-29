@@ -1,0 +1,24 @@
+import {z} from 'zod';
+import {reservedSlugs} from './domain.js';
+import {isAllowedImageValue} from './cloudinary.js';
+const clean = (max:number) => z.string().trim().max(max);
+const required = (max:number) => clean(max).min(1,'Required');
+export const reserved = reservedSlugs(process.env.RESERVED_SUBDOMAINS);
+export const slugSchema = z.string().trim().toLowerCase().min(3).max(48).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/,'Use lowercase letters, numbers and single hyphens').refine(v=>!reserved.has(v),'This address is reserved');
+export const signupSchema=z.object({name:required(100),email:z.string().trim().email().max(254).toLowerCase(),password:z.string().min(12).max(128)}).strict();
+export const loginSchema=z.object({email:z.string().trim().email().max(254).toLowerCase(),password:z.string().min(1).max(128)}).strict();
+export const forgotPasswordSchema=z.object({email:z.string().trim().email().max(254).toLowerCase()}).strict();
+export const resetPasswordSchema=z.object({token:z.string().trim().length(43),password:z.string().min(12).max(128)}).strict();
+export const storeSchema=z.object({name:required(120),slug:slugSchema,address:clean(500),phone:clean(30).refine(v=>!v||/^\+?[0-9 ()-]{7,30}$/.test(v),'Invalid contact number'),whatsapp:clean(30).refine(v=>!v||/^\+?[0-9 ()-]{7,30}$/.test(v),'Invalid WhatsApp number').optional().default(''),email:clean(254).refine(v=>!v||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),'Invalid email address').optional().default(''),hours:clean(160).optional().default(''),announcement:clean(160).optional().default(''),licenseNumber:clean(100),licenseHolder:clean(120),pharmacist:clean(120),registration:clean(100),photo:z.string().max(750000).refine(isAllowedImageValue,'Valid JPEG, PNG, WEBP under 500 KB or Cloudinary URL only'),logo:z.string().max(750000).refine(isAllowedImageValue,'Valid JPEG, PNG, WEBP logo under 500 KB or Cloudinary URL only').optional().default(''),bannerImage:z.string().max(750000).refine(isAllowedImageValue,'Valid JPEG, PNG, WEBP banner under 500 KB or Cloudinary URL only').optional().default(''),photoConsent:z.boolean(),hospital:z.boolean(),theme:z.enum(['sage','ink','blue']),template:z.enum(['starter','pro','premium']).optional().default('starter'),about:clean(500)}).strict();
+export const stockRow=z.object({id:z.string().uuid(),medicine:required(140),manufacturer:clean(140),generic:clean(140),quantity:z.number().int().min(0).max(1000000),purchasePrice:z.number().finite().min(0).max(1000000).nullable(),salePrice:z.number().finite().min(0).max(1000000).nullable(),image:z.string().max(750000).refine(isAllowedImageValue,'Valid JPEG, PNG, WEBP product image under 500 KB or Cloudinary URL only').optional().default('')}).strict();
+export const stockSchema=z.array(stockRow).max(2000).refine(a=>new Set(a.map(v=>v.id)).size===a.length,'Duplicate row IDs');
+export const versionSchema=z.number().int().nonnegative();
+export const publishIssues=(s:z.infer<typeof storeSchema>,rows:z.infer<typeof stockSchema>,updated:Date|null)=>{
+ const missing:string[]=[];
+ for(const [key,label] of [['address','Store address'],['licenseNumber','Drug licence number'],['licenseHolder','Licence holder name'],['pharmacist','Pharmacist name'],['registration','Pharmacist registration']] as const) if(!s[key]) missing.push(label);
+ if(!s.photo||!s.photoConsent)missing.push('Pharmacist photo and public display consent');
+ if(rows.length===0||!updated)missing.push('At least one stock row and a stock update');
+ if(updated&&Date.now()-updated.getTime()>7*86400000)missing.push('Stock update within the last 7 days');
+ if(s.hospital&&rows.some(r=>!r.manufacturer||!r.generic||r.purchasePrice===null||r.salePrice===null))missing.push('Hospital pharmacy: manufacturer, generic name, purchase and sale prices for every row');
+ return missing;
+};

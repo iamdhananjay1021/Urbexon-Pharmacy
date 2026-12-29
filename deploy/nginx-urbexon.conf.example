@@ -1,0 +1,28 @@
+# Review current DNS/virtual hosts first. Do NOT replace the apex or existing
+# explicit records/server blocks. This sample handles the dashboard and
+# otherwise unassigned single-level subdomains, not the apex.
+#
+# Obtain a certificate covering *.urbexon.in through a DNS-01 procedure using
+# your DNS provider. Replace paths below with the certificate actually issued.
+# DNS wildcard: * -> public app host; dashboard exact record: pharmacy -> app host.
+server {
+    listen 80;
+    server_name pharmacy.urbexon.in *.urbexon.in;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name pharmacy.urbexon.in *.urbexon.in;
+    ssl_certificate /etc/letsencrypt/live/urbexon.in/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/urbexon.in/privkey.pem;
+    client_max_body_size 4m;
+    location / {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_read_timeout 30s;
+    }
+}
