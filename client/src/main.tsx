@@ -8,6 +8,7 @@ import {parseCsv} from './csv';
 import BillingPanel from './BillingPanel';
 import AdminPanel from './AdminPanel';
 import PublicStorefront from './PublicStorefront';
+import LandingPage from './LandingPage';
 import './style.css';
 
 const Brand=()=> <div className="brand"><div className="brand-icon"><Plus size={20} strokeWidth={2.8}/></div><div><strong>urbexon<span>.</span></strong><small>Pharmacy</small></div></div>;
@@ -15,9 +16,9 @@ function ErrorBox({error}:{error:string}){return error?<div className="notice er
 function Field({label,children,hint}:{label:string;children:ReactNode;hint?:string}){return <label className="field"><span>{label}</span>{children}{hint&&<small>{hint}</small>}</label>}
 function Btn({children,kind='primary',...props}:React.ButtonHTMLAttributes<HTMLButtonElement>&{kind?:string}){return <button className={'btn '+kind} {...props}>{children}</button>}
 const fmtErr=(e:unknown)=>e instanceof Error?e.message:'Something went wrong.';
-function Auth({onUser}:{onUser:(u:User)=>void}){
+function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initialMode?:'login'|'signup';onBack?:()=>void}){
  const resetToken=new URLSearchParams(window.location.search).get('reset')??'';
- const [mode,setMode]=useState<'login'|'signup'|'forgot'|'reset'>(resetToken?'reset':'login');
+ const [mode,setMode]=useState<'login'|'signup'|'forgot'|'reset'>(resetToken?'reset':initialMode);
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[devUrl,setDevUrl]=useState(''),[busy,setBusy]=useState(false);
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError('');setNotice('');setDevUrl('');
@@ -37,7 +38,7 @@ function Auth({onUser}:{onUser:(u:User)=>void}){
  const signup=mode==='signup';
  return <div className="auth-v2">
   <div className="auth-v2-left">
-   <header className="auth-v2-brand"><Brand/></header>
+   <header className="auth-v2-brand">{onBack?<button type="button" className="auth-v2-home" onClick={onBack} aria-label="Back to home"><Brand/></button>:<Brand/>}</header>
    <div className="auth-v2-card">
     <span className="auth-v2-eyebrow">PHARMACY WEBSITE BUILDER</span>
     <h1>{mode==='signup'?'Create your account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Welcome back'}</h1>
@@ -62,7 +63,7 @@ function Auth({onUser}:{onUser:(u:User)=>void}){
      <button type="button" className="text-link" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('');setNotice('');setDevUrl('')}}>{mode==='login'?'Create free account':'Sign in'}</button>
     </div>
    </div>
-   <footer className="auth-v2-foot">© {new Date().getFullYear()} Urbexon Software Solutions LLP</footer>
+   <footer className="auth-v2-foot">Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></footer>
   </div>
   <div className="auth-v2-right">
    <div className="auth-v2-glow" aria-hidden="true"/>
@@ -188,7 +189,18 @@ function PublishPanel({store:s,busy,publish,go}:{store:Store;busy:boolean;publis
  }
  return <div className="publish-grid"><section className="card"><div className="card-head"><div><h2>Website publishing</h2><p>Your public page is a snapshot of the saved details and stock.</p></div><Globe size={21}/></div><Field label="Website address"><div className="url-box"><span>{url}</span><button className="icon-btn" aria-label="Copy website address" onClick={copy}><Copy size={17}/></button></div></Field>{copied&&<small className="muted">Copied to clipboard.</small>}{list.map(c=><button key={c.label} className="checkrow" onClick={()=>go(c.tab)}><div className={'check-icon '+(c.ok?'done':'')}>{c.ok?<Check size={16}/>:<span/>}</div><span>{c.label}</span></button>)}<div className="actions spaced">{s.published&&<Btn kind="secondary" disabled={busy} onClick={()=>publish(true)}>Unpublish</Btn>}<Btn disabled={busy||!ready||s.moderation==='suspended'} onClick={()=>publish()}>{busy?'Working…':s.published?'Publish updates':'Publish website'}</Btn></div>{runtime.billing?.required&&!s.published&&<button className="text-link spaced" onClick={()=>go('Subscription')}>Manage website subscription</button>}<p className="muted tiny">Publication checks are informational only. Confirm applicable requirements with your drug inspector.</p>{s.publishedAt&&<small>Last published: {dateLabel(s.publishedAt)}</small>}</section><section className="card qr-card"><QrCode size={22}/><h2>Counter QR code</h2><p>Print and display at your store after publication.</p><ErrorBox error={error}/>{s.published&&s.moderation!=='suspended'&&qr?<><img className="qr-img" src={qr} alt="QR code for pharmacy website"/><div className="actions"><a className="btn secondary" download={s.profile.slug+'-qr.png'} href={qr}><Download size={17}/> Download QR</a><Btn kind="primary" type="button" onClick={printPoster}>Print A4 poster</Btn></div><a className="text-link" href={url} target="_blank" rel="noreferrer">Open public website <ExternalLink size={15}/></a></>:<div className="qr-empty"><QrCode size={58}/><span>Available after publishing</span></div>}</section></div>
 }
-function App(){const [user,setUser]=useState<User|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');const publicMatch=window.location.pathname.match(/^\/p\/([^/]+)\/?$/);useEffect(()=>{if(publicMatch||runtime.tenantSlug)return;api<User>('/auth/me').then(setUser).catch(e=>{if(!(e instanceof ApiError&&e.status===401))setError(fmtErr(e))}).finally(()=>setLoading(false))},[]);if(runtime.tenantSlug)return <PublicStorefront slug={runtime.tenantSlug}/>;if(publicMatch)return <PublicStorefront slug={publicMatch[1]}/>;if(loading)return <div className="loading">Loading Urbexon…</div>;return <>{error&&<div className="global-error"><ErrorBox error={error}/><Btn onClick={()=>window.location.reload()}>Retry</Btn></div>}{user?(user.role==='superadmin'?<AdminPanel user={user} onLogout={()=>setUser(null)}/>:<Dashboard user={user} onLogout={()=>setUser(null)}/>):<Auth onUser={u=>{setError('');setUser(u)}}/>}</>}
+function App(){
+ const [user,setUser]=useState<User|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const hasReset=new URLSearchParams(window.location.search).has('reset');
+ const isAuthPath=/^\/(login|signin|signup|admin)\/?$/.test(window.location.pathname);
+ const [authView,setAuthView]=useState<'landing'|'login'|'signup'>(hasReset||isAuthPath?(window.location.pathname.includes('signup')?'signup':'login'):'landing');
+ const publicMatch=window.location.pathname.match(/^\/p\/([^/]+)\/?$/);
+ useEffect(()=>{if(publicMatch||runtime.tenantSlug)return;api<User>('/auth/me').then(setUser).catch(e=>{if(!(e instanceof ApiError&&e.status===401))setError(fmtErr(e))}).finally(()=>setLoading(false))},[]);
+ if(runtime.tenantSlug)return <PublicStorefront slug={runtime.tenantSlug}/>;
+ if(publicMatch)return <PublicStorefront slug={publicMatch[1]}/>;
+ if(loading)return <div className="loading">Loading Urbexon…</div>;
+ return <>{error&&<div className="global-error"><ErrorBox error={error}/><Btn onClick={()=>window.location.reload()}>Retry</Btn></div>}{user?(user.role==='superadmin'?<AdminPanel user={user} onLogout={()=>{setUser(null);setAuthView('landing')}}/>:<Dashboard user={user} onLogout={()=>{setUser(null);setAuthView('landing')}}/>):authView==='landing'?<LandingPage onLogin={()=>setAuthView('login')} onSignup={()=>setAuthView('signup')}/>:<Auth key={authView} initialMode={authView==='signup'?'signup':'login'} onBack={()=>{window.history.replaceState({},'','/');setAuthView('landing')}} onUser={u=>{setError('');setUser(u)}}/>}</>
+}
 const root=createRoot(document.getElementById('root')!);
 root.render(<div className="loading">Loading Urbexon…</div>);
 api<RuntimeConfig>('/config').then(config=>{configureRuntime(config);root.render(<App/>)}).catch(e=>root.render(<div className="public-error"><Brand/><h1>Website unavailable</h1><ErrorBox error={fmtErr(e)}/><Btn onClick={()=>window.location.reload()}>Retry</Btn></div>));
