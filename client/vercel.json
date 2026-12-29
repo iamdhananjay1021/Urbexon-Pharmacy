@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://urbexon-pharmacy.onrender.com/api/:path*"
+      "destination": "https://api.pharmacy.urbexon.in/api/:path*"
     },
     {
       "source": "/(.*)",
