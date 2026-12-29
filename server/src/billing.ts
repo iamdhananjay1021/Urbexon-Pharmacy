@@ -10,8 +10,8 @@ const planKey=z.enum(['monthly','annual']);
 type PlanKey=z.infer<typeof planKey>;
 const positiveInt=(v:string|undefined,fallback:number)=>{const n=Number(v??fallback);if(!Number.isSafeInteger(n)||n<=0)throw new Error('Invalid billing amount');return n};
 const plans={
- monthly:{label:'Monthly',amount:positiveInt(process.env.BILLING_MONTHLY_PAISE,29900),period:'monthly',interval:1,totalCount:12,id:process.env.RAZORPAY_MONTHLY_PLAN_ID??''},
- annual:{label:'Annual',amount:positiveInt(process.env.BILLING_ANNUAL_PAISE,299900),period:'yearly',interval:1,totalCount:3,id:process.env.RAZORPAY_ANNUAL_PLAN_ID??''}
+ monthly:{label:'Monthly',amount:positiveInt(process.env.BILLING_MONTHLY_PAISE,99900),period:'monthly',interval:1,totalCount:12,id:process.env.RAZORPAY_MONTHLY_PLAN_ID??''},
+ annual:{label:'Annual',amount:positiveInt(process.env.BILLING_ANNUAL_PAISE,799900),period:'yearly',interval:1,totalCount:3,id:process.env.RAZORPAY_ANNUAL_PLAN_ID??''}
 } as const;
 const enabled=process.env.BILLING_ENABLED==='true';
 export const billingRequired=process.env.BILLING_REQUIRED==='true';

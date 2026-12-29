@@ -1,6 +1,6 @@
 import React,{useEffect,useState,useRef,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {LayoutDashboard,Globe,Package,Palette,QrCode,LogOut,Plus,Check,ChevronDown,ExternalLink,Menu,X,Search,Store as StoreIcon,ShieldCheck,Clock,Copy,Download,Trash2,Upload,AlertCircle,RefreshCw,CreditCard,User as UserIcon,Lock,Eye,EyeOff,Mail} from 'lucide-react';
+import {ArrowLeft,LayoutDashboard,Globe,Package,Palette,QrCode,LogOut,Plus,Check,ChevronDown,ExternalLink,Menu,X,Search,Store as StoreIcon,ShieldCheck,Clock,Copy,Download,Trash2,Upload,AlertCircle,RefreshCw,CreditCard,User as UserIcon,Lock,Eye,EyeOff,Mail} from 'lucide-react';
 import QRCode from 'qrcode';
 import {api,ApiError,uploadImageFile} from './api';
 import {emptyProfile,emptyStock,slugify,dateLabel,fresh,publicUrl,runtime,configureRuntime,type RuntimeConfig,type Profile,type Stock,type Store,type User} from './types';
@@ -11,7 +11,7 @@ import PublicStorefront from './PublicStorefront';
 import LandingPage from './LandingPage';
 import './style.css';
 
-const Brand=()=> <div className="brand"><div className="brand-icon"><Plus size={20} strokeWidth={2.8}/></div><div><strong>urbexon<span>.</span></strong><small>Pharmacy</small></div></div>;
+const Brand=()=> <div className="brand"><div className="brand-icon"><Plus size={20} strokeWidth={2.8}/></div><div><strong>Urbe<span>xon</span></strong><small>Pharmacy</small></div></div>;
 function ErrorBox({error}:{error:string}){return error?<div className="notice error" role="alert"><AlertCircle size={18}/><span>{error}</span></div>:null}
 function Field({label,children,hint}:{label:string;children:ReactNode;hint?:string}){return <label className="field"><span>{label}</span>{children}{hint&&<small>{hint}</small>}</label>}
 function Btn({children,kind='primary',...props}:React.ButtonHTMLAttributes<HTMLButtonElement>&{kind?:string}){return <button className={'btn '+kind} {...props}>{children}</button>}
@@ -40,7 +40,8 @@ function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initial
   <div className="ax-card">
    <div className="ax-left">
     <div className="ax-top">
-     {onBack?<button type="button" className="ax-home" onClick={onBack} aria-label="Back to home"><span className="ax-cross">+</span><span>urbexon.</span></button>:<div className="ax-home static"><span className="ax-cross">+</span><span>urbexon.</span></div>}
+     {(mode==='forgot'||onBack)&&<button type="button" className="ax-back" onClick={()=>{if(mode==='forgot'){setMode('login');setError('');setNotice('');setDevUrl('')}else onBack?.()}}><ArrowLeft size={16}/> Back</button>}
+     {onBack?<button type="button" className="ax-home" onClick={onBack} aria-label="Back to home"><span className="ax-cross">+</span><span className="ax-word">Urbe<b>xon</b></span></button>:<div className="ax-home static"><span className="ax-cross">+</span><span className="ax-word">Urbe<b>xon</b></span></div>}
     </div>
     <div className="ax-form-wrap">
      <h1>{mode==='signup'?'Create account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Login'}</h1>

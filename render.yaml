@@ -29,9 +29,9 @@ services:
       - key: BILLING_AUTO_UNPUBLISH
         value: "false"
       - key: BILLING_MONTHLY_PAISE
-        value: "29900"
+        value: "99900"
       - key: BILLING_ANNUAL_PAISE
-        value: "299900"
+        value: "799900"
       - key: BILLING_GST_PERCENT
         value: "18"
       - key: BILLING_LEGAL_NAME

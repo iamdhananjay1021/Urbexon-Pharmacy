@@ -72,7 +72,7 @@ export default function PublicStorefront({slug}:{slug:string}){
 
  if(err)return (
   <div className="public-error">
-   <div className="wn-logo dark"><span className="wn-badge">+</span><div><strong>urbexon<span>.</span></strong><small>PHARMACY</small></div></div>
+   <div className="wn-logo dark"><span className="wn-badge">+</span><div><strong>Urbe<span>xon</span></strong><small>PHARMACY</small></div></div>
    <h1>Website unavailable</h1>
    <p>{err}</p>
   </div>
