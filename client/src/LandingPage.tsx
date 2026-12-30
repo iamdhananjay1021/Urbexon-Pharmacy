@@ -1,5 +1,9 @@
 import {useState} from 'react';
-import {Plus,ArrowRight,ExternalLink,ShieldCheck,MessageCircle,QrCode,Globe,Check,Menu,X,Languages,FileSpreadsheet} from 'lucide-react';
+import {Plus,ArrowRight,ExternalLink,ShieldCheck,MessageCircle,QrCode,Globe,Check,Menu,X,Languages,FileSpreadsheet,PhoneCall} from 'lucide-react';
+
+import {HelpBar,HelpDialog} from './HelpDesk';
+import {currentTiers,money,tierCopy,tierPoints,yearlySaving} from './plans';
+import type {Cycle} from './types';
 
 type Props={onLogin:()=>void;onSignup:()=>void};
 
@@ -10,14 +14,11 @@ const BrandMark=({light=false}:{light?:boolean})=>(
  </div>
 );
 
-const templates=[
- {id:'starter',name:'Starter',desc:'A clear, classic page that puts licence and stock first.',points:['Licence and pharmacist cards','Searchable stock table','Logo, banner and QR poster']},
- {id:'pro',name:'Pro',desc:'A shop-style layout for stores with a wider medicine range.',points:['Everything in Starter','Product cards and category filters','Announcement notice strip']},
- {id:'premium',name:'Premium',desc:'A polished, white-label website that feels like your own brand.',points:['Everything in Pro','Multi-medicine WhatsApp list','English and Hindi, with live map']}
-];
-
 export default function LandingPage({onLogin,onSignup}:Props){
  const [menuOpen,setMenuOpen]=useState(false);
+ const [cycle,setCycle]=useState<Cycle>('monthly');
+ const [help,setHelp]=useState(false);
+ const tiers=currentTiers();
  const demoUrl='/p/ozas-medical-store';
 
  return (
@@ -27,7 +28,6 @@ export default function LandingPage({onLogin,onSignup}:Props){
      <a href="#top" aria-label="Urbexon Pharmacy home"><BrandMark/></a>
      <nav className={'lp-nav '+(menuOpen?'open':'')} aria-label="Primary navigation">
       <a href="#features" onClick={()=>setMenuOpen(false)}>Features</a>
-      <a href="#templates" onClick={()=>setMenuOpen(false)}>Templates</a>
       <a href="#pricing" onClick={()=>setMenuOpen(false)}>Pricing</a>
       <a href={demoUrl} target="_blank" rel="noreferrer" onClick={()=>setMenuOpen(false)}>Live demo</a>
       <button type="button" className="lp-nav-signin" onClick={onLogin}>Sign in</button>
@@ -77,27 +77,30 @@ export default function LandingPage({onLogin,onSignup}:Props){
     </div>
    </section>
 
-   <section className="lp-section lp-plans" id="templates">
+   <section className="lp-section lp-plans" id="pricing">
     <div className="lp-wrap">
      <div className="lp-head">
-      <h2>Three designs. <em>One for your store.</em></h2>
-      <p>Start with any design and switch later from Appearance. Your store details and stock stay as they are.</p>
+      <h2>Three plans. <em>One for your store.</em></h2>
+      <p>Each plan has its own website design and price. Change plans anytime, your store details and stock stay as they are.</p>
+      <div className="cycle-toggle" role="group" aria-label="Billing period"><button type="button" aria-pressed={cycle==='monthly'} onClick={()=>setCycle('monthly')}>Monthly</button><button type="button" aria-pressed={cycle==='annual'} onClick={()=>setCycle('annual')}>Yearly</button></div>
      </div>
      <div className="lp-plan-grid">
-      {templates.map(t=><article key={t.id} className={'lp-plan '+(t.id==='premium'?'featured':'')} aria-labelledby={'plan-'+t.id}>
+      {tiers.map(t=><article key={t.id} className={'lp-plan '+(t.id==='premium'?'featured':'')} aria-labelledby={'plan-'+t.id}>
        <div className="lp-plan-shot">
         <img src={'/templates/'+t.id+'.webp'} width={800} height={562} loading="lazy" alt={t.name+' website design with sample store details'}/>
        </div>
        <div className="lp-plan-body">
         <div className="lp-plan-title"><h3 id={'plan-'+t.id}>{t.name}</h3>{t.id==='premium'&&<span>Recommended</span>}</div>
-        <p>{t.desc}</p>
-        <ul>{t.points.map(x=><li key={x}><Check size={16}/> {x}</li>)}</ul>
+        <p>{tierCopy[t.id].desc}</p>
+        <div className="lp-price">{money(t[cycle])} <small>/ {cycle==='monthly'?'month':'year'}</small></div>
+        <p className="lp-plan-save">{cycle==='annual'?(yearlySaving(t)>0?'Save '+money(yearlySaving(t))+' compared with monthly':'Billed once a year'):'Billed every month'}</p>
+        <ul>{tierPoints(t).map(x=><li key={x}><Check size={16}/> {x}</li>)}</ul>
         <button type="button" className={'lp-btn full '+(t.id==='premium'?'primary':'secondary')} onClick={onSignup}>Start with {t.name}</button>
        </div>
       </article>)}
      </div>
      <div className="lp-plan-note">
-      <p><ShieldCheck size={18}/> Every design shows your drug licence, registered pharmacist and stock details.</p>
+      <p><ShieldCheck size={18}/> Every plan shows your drug licence, registered pharmacist and stock details. No commission on enquiries.</p>
       <a href={demoUrl} target="_blank" rel="noreferrer" className="lp-link">View live demo <ExternalLink size={14}/></a>
      </div>
     </div>
@@ -116,51 +119,14 @@ export default function LandingPage({onLogin,onSignup}:Props){
     </div>
    </section>
 
-   <section className="lp-section soft" id="pricing">
-    <div className="lp-wrap">
-     <div className="lp-head">
-      <h2><em>Simple subscription</em> per store.</h2>
-      <p>No commission on medicine enquiries. Cancel renewal anytime.</p>
-     </div>
-     <div className="lp-price-grid">
-      <article className="lp-price-card">
-       <h3>Monthly</h3>
-       <div className="lp-price">₹999 <small>/ month</small></div>
-       <p>Flexible monthly billing for single or multiple stores.</p>
-       <ul>
-        <li><Check size={14}/> Full dashboard &amp; live publishing</li>
-        <li><Check size={14}/> All 3 designs: Starter, Pro &amp; Premium</li>
-        <li><Check size={14}/> Up to 2,000 stock items</li>
-        <li><Check size={14}/> Cloudinary image uploads</li>
-        <li><Check size={14}/> Printable QR code &amp; A4 poster</li>
-       </ul>
-       <button type="button" className="lp-btn secondary full" onClick={onSignup}>Get started</button>
-      </article>
-      <article className="lp-price-card highlight">
-       <span className="lp-save">SAVE ₹3,989 / YEAR</span>
-       <h3>Annual</h3>
-       <div className="lp-price">₹7,999 <small>/ year</small></div>
-       <p>Best value for year-round pharmacy presence &amp; updates.</p>
-       <ul>
-        <li><Check size={14}/> Everything in Monthly plan</li>
-        <li><Check size={14}/> All 3 designs: Starter, Pro &amp; Premium</li>
-        <li><Check size={14}/> One payment for the full year</li>
-        <li><Check size={14}/> Priority support &amp; GST receipt</li>
-       </ul>
-       <button type="button" className="lp-btn primary full" onClick={onSignup}>Start with Annual <ArrowRight size={15}/></button>
-      </article>
-     </div>
-    </div>
-   </section>
-
    <section className="lp-cta-band">
     <div className="lp-wrap lp-cta-inner">
      <div>
       <h2>See how your pharmacy <em>looks online.</em></h2>
-      <p>Explore the live demo first, or create your account and launch your store website today.</p>
+      <p>Create your account and launch today, or ask our team to call and help you set it up.</p>
      </div>
      <div className="lp-cta-actions">
-      <a href={demoUrl} target="_blank" rel="noreferrer" className="lp-btn secondary lg">View live demo <ExternalLink size={15}/></a>
+      <button type="button" className="lp-btn secondary lg" onClick={()=>setHelp(true)}><PhoneCall size={16}/> Get a call back</button>
       <button type="button" className="lp-btn primary lg" onClick={onSignup}>Create free account <ArrowRight size={16}/></button>
      </div>
     </div>
@@ -175,7 +141,6 @@ export default function LandingPage({onLogin,onSignup}:Props){
      <div>
       <h4>PRODUCT</h4>
       <a href="#features">Features</a>
-      <a href="#templates">Templates</a>
       <a href="#pricing">Pricing</a>
       <a href={demoUrl} target="_blank" rel="noreferrer">Live demo</a>
      </div>
@@ -183,6 +148,7 @@ export default function LandingPage({onLogin,onSignup}:Props){
       <h4>ACCOUNT</h4>
       <button type="button" onClick={onLogin}>Sign in</button>
       <button type="button" onClick={onSignup}>Create account</button>
+      <button type="button" onClick={()=>setHelp(true)}>Get help</button>
       <a href="/admin">Admin portal</a>
      </div>
     </div>
@@ -191,6 +157,8 @@ export default function LandingPage({onLogin,onSignup}:Props){
      <span>Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></span>
     </div>
    </footer>
+   <HelpBar onOpen={()=>setHelp(true)}/>
+   <HelpDialog open={help} onClose={()=>setHelp(false)}/>
   </div>
  );
 }

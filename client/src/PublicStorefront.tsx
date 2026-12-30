@@ -1,9 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
-import {MapPin,Clock,Search,ArrowRight,Phone,ShieldCheck,Stethoscope,MessageCircle,Mail,X,Menu,Pill,LayoutGrid,List,ExternalLink,ArrowUp,CheckCircle2} from 'lucide-react';
+import {MapPin,Clock,Search,ArrowRight,Phone,ShieldCheck,Bell,Stethoscope,MessageCircle,Mail,X,Menu,Pill,LayoutGrid,List,ExternalLink,CheckCircle2} from 'lucide-react';
 import {api} from './api';
+import {CategoryTiles,StoreFooter,StoreMenu} from './StorefrontParts';
+import {AlertDialog,StoreNotices,track,useVisitTracking,type Offer} from './StoreExtras';
+import type {Timing} from './openStatus';
 import {dateLabel,fresh,type Profile,type Stock,type WebsiteTemplate} from './types';
 
-type PublicData={profile:Omit<Profile,'photoConsent'>;stock:Stock[];stockUpdatedAt:string;publishedAt:string};
+type PublicData={profile:Omit<Profile,'photoConsent'>;stock:Stock[];stockUpdatedAt:string;publishedAt:string;features?:{report?:boolean;alerts?:boolean};offers?:Offer[];timing?:Timing|null};
 type FilterMode='all'|'in_stock'|'out_of_stock';
 
 const cleanPhone=(value:string)=>value.replace(/[^+0-9]/g,'');
@@ -50,6 +53,9 @@ export default function PublicStorefront({slug}:{slug:string}){
  const [enquiryIds,setEnquiryIds]=useState<string[]>([]);
  const [listOpen,setListOpen]=useState(false);
  const searchRef=useRef<HTMLInputElement>(null);
+ const [alertFor,setAlertFor]=useState<Stock|null>(null);
+ useVisitTracking(slug,!!data?.features?.report);
+ useEffect(()=>{if(selected&&data?.features?.report)track(slug,'medicine',selected.id)},[selected?.id]);
  const copyStoreLink=()=>{navigator.clipboard?.writeText(window.location.href).then(()=>{setLinkCopied(true);setTimeout(()=>setLinkCopied(false),2000)}).catch(()=>{})};
  const toggleEnquiry=(id:string)=>setEnquiryIds(a=>a.includes(id)?a.filter(x=>x!==id):[...a,id]);
 
@@ -88,13 +94,41 @@ export default function PublicStorefront({slug}:{slug:string}){
  const generalWa=waBase?waHref(waBase,`Hello ${p.name}, I would like to check medicine availability.`):'';
  const customWa=waBase?waHref(waBase,enquiryMed.trim()?`Hello ${p.name}, is "${enquiryMed.trim()}" currently available in store?`:`Hello ${p.name}, I would like to check medicine availability.`):'';
  const t=i18n[lang];
- const categories=Array.from(new Set(data.stock.map(detectCategory)));
+ const tr=(en:string,hi:string)=>lang==='hi'?hi:en;
+ const counts=new Map<string,number>();
+ for(const r of data.stock){const c=detectCategory(r);counts.set(c,(counts.get(c)||0)+1)}
+ const categories=Array.from(counts,([name,count])=>({name,count})).sort((a,b)=>b.count-a.count);
+ const mapsUrl=p.address?mapsHref(p.address):'';
+ const navLinks=[{id:'home',label:t.home},{id:'stock',label:t.stock},{id:'services',label:t.services},{id:'licence',label:t.licence},{id:'contact',label:t.contact}];
+ const simpleLinks=[{id:'home',label:'Home'},{id:'stock',label:'Medicines'},{id:'licence',label:'Licence'},{id:'contact',label:'Contact'}];
+ const proLinks=[...simpleLinks.slice(0,2),{id:'services',label:'Services'},...simpleLinks.slice(2)];
+ const clearAll=()=>{setQ('');setFilter('all');setCategory('All')};
+ const menuBtn=<button type="button" className="sf-icon-btn sf-menu-open" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={()=>setMenuOpen(true)}><Menu size={20}/></button>;
+ const noMatch=<div className="wn-empty"><Pill size={30}/><h3>{lang==='hi'?'कोई दवा नहीं मिली':'No matching medicines'}</h3><p>{lang==='hi'?'खोज हटाएँ या स्टोर से पूछें।':'Clear the filters or ask the pharmacy counter.'}</p>{data.stock.length>0&&<button type="button" className="sf-btn line" onClick={clearAll}>{lang==='hi'?'सभी दवाएँ देखें':'Show all medicines'}</button>}</div>;
  const stockList=data.stock.filter(r=>{
   const matchQ=!q.trim()||(r.medicine+' '+r.generic+' '+r.manufacturer).toLowerCase().includes(q.trim().toLowerCase());
   const matchFilter=filter==='all'||(filter==='in_stock'?r.quantity>0:r.quantity===0);
   const matchCat=category==='All'||detectCategory(r)===category;
   return matchQ&&matchFilter&&matchCat;
  });
+ const simpleCards=(
+  <div className="pr-grid">
+   {stockList.map(r=>(
+    <button type="button" className="pr-card" key={r.id} onClick={()=>setSelected(r)}>
+     <div className="pr-card-img">
+      <span className={'pr-ribbon-tag '+(r.quantity>0?'in':'out')}>{r.quantity>0?'IN STOCK':'OUT'}</span>
+      {r.image?<img src={r.image} alt="" loading="lazy" className="pub-card-photo"/>:<Pill size={32}/>}
+     </div>
+     <h3>{r.medicine}</h3>
+     <p>{r.generic||r.manufacturer||'Medicine'}</p>
+     <div className="pr-card-foot">
+      <strong>{p.hospital&&r.salePrice!==null?`₹${r.salePrice.toFixed(2)}`:`Qty: ${r.quantity}`}</strong>
+      <span>Details →</span>
+     </div>
+    </button>
+   ))}
+  </div>
+ );
  const enquiryItems=data.stock.filter(r=>enquiryIds.includes(r.id));
  const listWa=waBase&&enquiryItems.length?waHref(waBase,`Hello ${p.name}, please confirm availability for:\n`+enquiryItems.map((r,i)=>`${i+1}. ${r.medicine}${r.generic?` (${r.generic})`:''}`).join('\n')):'';
  const inStockCount=data.stock.filter(r=>r.quantity>0).length;
@@ -102,26 +136,31 @@ export default function PublicStorefront({slug}:{slug:string}){
  const featured=data.stock.find(r=>r.quantity>0)||data.stock[0]||null;
  const goSearch=()=>{setMenuOpen(false);document.getElementById('stock')?.scrollIntoView({behavior:'smooth'});setTimeout(()=>searchRef.current?.focus(),350)};
 
+ const alerts=!!data.features?.alerts,offers=data.offers??[];
+ const askLabel=lang==='hi'?'आने पर बताएँ':'Notify me';
+ const askAbout=(item:Stock)=>{setSelected(null);setAlertFor(item)};
+ const alertModal=alertFor&&<AlertDialog slug={slug} store={p.name} medicine={alertFor} lang={lang} onClose={()=>setAlertFor(null)}/>;
  const detailModal=selected&&(
   <div className="wn-modal-backdrop" role="dialog" aria-modal="true" aria-label="Medicine details" onClick={()=>setSelected(null)}>
    <div className="wn-modal" onClick={e=>e.stopPropagation()}>
     <button type="button" className="wn-modal-close" aria-label="Close medicine details" onClick={()=>setSelected(null)}><X size={19}/></button>
     <div className="wn-modal-art">
      {selected.image?<img src={selected.image} alt={selected.medicine} className="wn-modal-photo"/>:<div className="wn-modal-pill-icon"><Pill size={38}/></div>}
-     <span className={'wn-stock-pill '+(selected.quantity>0?'in':'out')}>{selected.quantity>0?`${selected.quantity} units listed`:'Currently out of stock'}</span>
+     <span className={'wn-stock-pill '+(selected.quantity>0?'in':'out')}>{selected.quantity>0?`${tr('In stock','उपलब्ध')} · ${selected.quantity}`:t.outStock}</span>
     </div>
     <div className="wn-modal-body">
      <span className="wn-eyebrow">{selected.manufacturer||'PHARMACY INVENTORY'}</span>
      <h2>{selected.medicine}</h2>
      <dl className="wn-modal-dl">
-      <div><dt>Generic name</dt><dd>{selected.generic||'Not specified'}</dd></div>
-      <div><dt>Quantity listed</dt><dd>{selected.quantity}</dd></div>
-      {p.hospital&&<><div><dt>Purchase price</dt><dd>{selected.purchasePrice!==null?`₹${selected.purchasePrice.toFixed(2)}`:'—'}</dd></div><div><dt>Sale price</dt><dd>{selected.salePrice!==null?`₹${selected.salePrice.toFixed(2)}`:'—'}</dd></div></>}
+      <div><dt>{tr('Generic name','जेनेरिक नाम')}</dt><dd>{selected.generic||tr('Not specified','दर्ज नहीं')}</dd></div>
+      <div><dt>{tr('Quantity listed','उपलब्ध मात्रा')}</dt><dd>{selected.quantity}</dd></div>
+      {p.hospital&&<><div><dt>{tr('Purchase price','खरीद मूल्य')}</dt><dd>{selected.purchasePrice!==null?`₹${selected.purchasePrice.toFixed(2)}`:'—'}</dd></div><div><dt>{tr('Sale price','बिक्री मूल्य')}</dt><dd>{selected.salePrice!==null?`₹${selected.salePrice.toFixed(2)}`:'—'}</dd></div></>}
      </dl>
-     <p className="tiny muted">Last stock update: {dateLabel(data.stockUpdatedAt)}. Confirm availability and pricing at the store counter.</p>
+     <p className="tiny muted">{tr('Last stock update','पिछला अपडेट')}: {dateLabel(data.stockUpdatedAt)}. {tr('Confirm availability and pricing at the store counter.','उपलब्धता और कीमत स्टोर पर ज़रूर पूछें।')}</p>
      <div className="wn-enquiry-actions">
-      {waBase&&<a href={waHref(waBase,`Hello ${p.name}, is "${selected.medicine}" currently available?`)} target="_blank" rel="noopener noreferrer" className="wn-btn solid"><MessageCircle size={16}/> Ask on WhatsApp</a>}
-      {phoneTel&&<a href={'tel:'+phoneTel} className="wn-btn outline-dark"><Phone size={16}/> Call store</a>}
+      {alerts&&selected.quantity===0&&<button type="button" className="wn-btn solid" onClick={()=>askAbout(selected)}><Bell size={16}/> {askLabel}</button>}
+      {waBase&&<a href={waHref(waBase,`Hello ${p.name}, is "${selected.medicine}" currently available?`)} target="_blank" rel="noopener noreferrer" className="wn-btn solid"><MessageCircle size={16}/> {tr('Ask on WhatsApp','WhatsApp पर पूछें')}</a>}
+      {phoneTel&&<a href={'tel:'+phoneTel} className="wn-btn outline-dark"><Phone size={16}/> {t.call}</a>}
      </div>
     </div>
    </div>
@@ -136,7 +175,7 @@ export default function PublicStorefront({slug}:{slug:string}){
      <span className="wn-eyebrow">{p.name.toUpperCase()}</span>
      <h2>{legal==='privacy'?'Privacy policy':'Terms & conditions'}</h2>
      {legal==='privacy'?(
-      <p>This website displays pharmacy licence, registered pharmacist, and medicine stock information supplied by {p.name}. No online orders, payments, or prescriptions are processed or stored here. Any WhatsApp, phone, or email enquiry opens directly with the pharmacy outside this website.</p>
+      <p>This website displays pharmacy licence, registered pharmacist, and medicine stock information supplied by {p.name}. No online orders, payments, or prescriptions are processed or stored here. Any WhatsApp, phone, or email enquiry opens directly with the pharmacy outside this website.{data.features?.report&&' Visits and button taps are counted without recording who you are.'}{alerts&&' If you ask to be told about an out-of-stock medicine, your name, mobile number and that medicine are stored for up to 90 days and shown to this pharmacy and the website provider only.'}</p>
      ):(
       <p>Medicine availability and pricing shown on this page are informational only and may change in store. This site does not provide medical advice, sell medicines online, or replace a valid prescription from a qualified practitioner. Verify availability directly with {p.name}.</p>
      )}
@@ -154,12 +193,14 @@ export default function PublicStorefront({slug}:{slug:string}){
      <div className="st-wrap st-header-inner">
       <div className="st-brand">{p.logo?<img src={p.logo} alt={p.name} className="pub-brand-logo"/>:<span className="st-cross">+</span>}<div><strong>{p.name}</strong><small>{p.hospital?'Hospital Pharmacy':'Retail Pharmacy'}</small></div></div>
       <div className="st-header-links">
-       {p.hours&&<span className="st-hide-sm"><Clock size={14}/>{p.hours}</span>}
-       {phoneTel&&<a className="st-call" href={'tel:'+phoneTel}><Phone size={15}/> {p.phone}</a>}
+       <nav className="st-nav" aria-label="Store navigation">{simpleLinks.map(l=><a key={l.id} href={'#'+l.id}>{l.label}</a>)}</nav>
+       {phoneTel&&<a className="st-call" href={'tel:'+phoneTel} aria-label={'Call '+p.phone}><Phone size={16}/><span>{p.phone}</span></a>}
+       {menuBtn}
       </div>
      </div>
     </header>
 
+    <StoreNotices timing={data.timing} offers={offers}/>
     <section className="st-hero st-hero-photo" style={{backgroundImage:`url("${bannerUrl}")`}}>
      <div className="st-hero-scrim" aria-hidden="true"/>
      <div className="st-wrap st-hero-inner">
@@ -211,10 +252,12 @@ export default function PublicStorefront({slug}:{slug:string}){
       {!isFresh&&<div className="notice warning">Contact the pharmacy to confirm current availability.</div>}
       <div className="search">
        <Search size={18}/>
-       <input ref={searchRef} placeholder="Search medicine or generic name" aria-label="Search medicines" value={q} onChange={e=>setQ(e.target.value)}/>
+       <input ref={searchRef} placeholder="Search medicines…" aria-label="Search medicines" value={q} onChange={e=>setQ(e.target.value)}/>
        {q&&<button type="button" className="icon-btn" aria-label="Clear search" onClick={()=>setQ('')}><X size={15}/></button>}
       </div>
-      <div className="table-wrap">
+      <CategoryTiles items={categories} total={data.stock.length} value={category} onChange={setCategory}/>
+      {stockList.length>0&&<div className="st-cards">{simpleCards}</div>}
+      {stockList.length>0&&<div className="table-wrap st-table">
        <table>
         <thead><tr><th>Photo</th><th>Medicine</th><th>Manufacturer</th><th>Generic name</th><th>Stock</th>{p.hospital&&<><th>Purchase price</th><th>Sale price</th></>}<th>Action</th></tr></thead>
         <tbody>
@@ -231,24 +274,16 @@ export default function PublicStorefront({slug}:{slug:string}){
          ))}
         </tbody>
        </table>
-      </div>
-      {stockList.length===0&&<div className="empty">No matching medicines.</div>}
+      </div>}
+      {stockList.length===0&&noMatch}
       <p className="tiny muted">Information is supplied by {p.name}. This website does not sell or dispense medicines online.</p>
      </section>
     </main>
 
-    <footer className="st-footer">
-     <div className="st-wrap st-footer-inner">
-      <div><strong>{p.name}</strong> · {p.address}</div>
-      <div className="st-footer-links">
-       <button type="button" onClick={()=>setLegal('privacy')}>Privacy</button>
-       <button type="button" onClick={()=>setLegal('terms')}>Terms</button>
-       <span>Website by Urbexon</span>
-      </div>
-     </div>
-    </footer>
+    <StoreFooter id="contact" p={p} links={simpleLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit="Website by Urbexon"/>
+    <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={simpleLinks} p={p} phoneTel={phoneTel} wa={generalWa}/>
     {detailModal}
-    {legalModal}
+    {legalModal}{alertModal}
    </div>
   );
  }
@@ -270,18 +305,12 @@ export default function PublicStorefront({slug}:{slug:string}){
        {p.logo?<img src={p.logo} alt={p.name} className="pub-brand-logo"/>:<span className="pr-cross">+</span>}
        <div><strong>{p.name}</strong><small>{p.hospital?'HOSPITAL STORE':'PHARMACY STORE'}</small></div>
       </a>
-      <nav className={'pr-nav '+(menuOpen?'open':'')} aria-label="Store navigation">
-       <a href="#home" onClick={()=>setMenuOpen(false)}>Home</a>
-       <a href="#stock" onClick={()=>setMenuOpen(false)}>Medicines</a>
-       <a href="#services" onClick={()=>setMenuOpen(false)}>Services</a>
-       <a href="#licence" onClick={()=>setMenuOpen(false)}>Licence</a>
-       <a href="#contact" onClick={()=>setMenuOpen(false)}>Contact</a>
-      </nav>
-      <button type="button" className="wn-menu-btn" aria-label="Toggle menu" onClick={()=>setMenuOpen(v=>!v)}>{menuOpen?<X size={20}/>:<Menu size={20}/>}</button>
+      <nav className="pr-nav" aria-label="Store navigation">{proLinks.map(l=><a key={l.id} href={'#'+l.id}>{l.label}</a>)}</nav>
+      {menuBtn}
      </div>
      <div className="pr-wrap pr-header-bar">
       <div className="pr-search">
-       <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')document.getElementById('stock')?.scrollIntoView({behavior:'smooth'})}} placeholder="Search medicine, generic name or manufacturer…" aria-label="Search medicines"/>
+       <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')document.getElementById('stock')?.scrollIntoView({behavior:'smooth'})}} placeholder="Search medicines…" aria-label="Search medicines"/>
        {q&&<button type="button" aria-label="Clear search" onClick={()=>setQ('')}><X size={15}/></button>}
        <button type="button" className="pr-search-btn" aria-label="Go to search results" onClick={()=>document.getElementById('stock')?.scrollIntoView({behavior:'smooth'})}><Search size={17}/></button>
       </div>
@@ -292,12 +321,14 @@ export default function PublicStorefront({slug}:{slug:string}){
      </div>
     </header>
 
+    <StoreNotices timing={data.timing} offers={offers}/>
     <section className="pr-hero" style={{backgroundImage:`url("${bannerUrl}")`}}>
      <div className="pr-hero-bg" aria-hidden="true"/>
      <div className="pr-wrap pr-hero-inner">
       <div className="pr-hero-copy">
-       <span className="pr-hero-eyebrow">WE HELP YOU</span>
-       <h1>{p.name}<br/><span>TO LIVE A HEALTHY LIFE</span></h1>
+       <span className="pr-hero-eyebrow">{p.hospital?'Licensed hospital pharmacy':'Licensed retail pharmacy'}</span>
+       <h1>{p.name}</h1>
+       <p>Helping you live a healthy life, every day.</p>
        <div className="pr-hero-actions">
         <a href="#stock" className="pr-btn-solid">Browse medicines <ArrowRight size={15}/></a>
         {generalWa&&<a href={generalWa} target="_blank" rel="noopener noreferrer" className="pr-btn-outline"><MessageCircle size={15}/> WhatsApp enquiry</a>}
@@ -309,46 +340,21 @@ export default function PublicStorefront({slug}:{slug:string}){
 
     <main className="pr-wrap pr-main" id="stock">
      {!isFresh&&<div className="wn-warn-banner"><Clock size={16}/> Stock list was last updated on {dateLabel(data.stockUpdatedAt)}. Confirm availability at the store counter.</div>}
+     <CategoryTiles items={categories} total={data.stock.length} value={category} onChange={setCategory}/>
      <div className="pr-catalog-layout">
       <section className="pr-catalog-col">
        <div className="pr-tabs-bar">
         <div className="pr-tabs" role="tablist">
          <button type="button" className={filter==='all'?'active':''} onClick={()=>setFilter('all')}>ALL ({data.stock.length})</button>
          <button type="button" className={filter==='in_stock'?'active':''} onClick={()=>setFilter('in_stock')}>IN STOCK ({inStockCount})</button>
-         <button type="button" className={filter==='out_of_stock'?'active':''} onClick={()=>setFilter('out_of_stock')}>OUT OF STOCK ({outStockCount})</button>
+         <button type="button" className={filter==='out_of_stock'?'active':''} onClick={()=>setFilter('out_of_stock')}>OUT ({outStockCount})</button>
         </div>
         <div className="wn-view-toggle">
          <button type="button" className={view==='grid'?'active':''} aria-label="Card view" onClick={()=>setView('grid')}><LayoutGrid size={15}/></button>
          <button type="button" className={view==='table'?'active':''} aria-label="Table view" onClick={()=>setView('table')}><List size={15}/></button>
         </div>
        </div>
-       {categories.length>1&&(
-        <div className="wnx-cat-pills" role="tablist" aria-label="Medicine categories">
-         <button type="button" className={category==='All'?'active':''} onClick={()=>setCategory('All')}>All</button>
-         {categories.map(c=><button key={c} type="button" className={category===c?'active':''} onClick={()=>setCategory(c)}>{c}</button>)}
-        </div>
-       )}
-
-       {stockList.length===0?(
-        <div className="wn-empty"><Pill size={30}/><h3>No matching medicines</h3><p>Clear your search or enquire with our pharmacy counter.</p></div>
-       ):view==='grid'?(
-        <div className="pr-grid">
-         {stockList.map(r=>(
-          <button type="button" className="pr-card" key={r.id} onClick={()=>setSelected(r)}>
-           <div className="pr-card-img">
-            <span className={'pr-ribbon-tag '+(r.quantity>0?'in':'out')}>{r.quantity>0?'IN STOCK':'OUT'}</span>
-            {r.image?<img src={r.image} alt={r.medicine} className="pub-card-photo"/>:<Pill size={32}/>}
-           </div>
-           <h3>{r.medicine}</h3>
-           <p>{r.generic||r.manufacturer||'Medicine'}</p>
-           <div className="pr-card-foot">
-            <strong>{p.hospital&&r.salePrice!==null?`₹${r.salePrice.toFixed(2)}`:`Qty: ${r.quantity}`}</strong>
-            <span>Details →</span>
-           </div>
-          </button>
-         ))}
-        </div>
-       ):(
+       {stockList.length===0?noMatch:view==='grid'?simpleCards:(
         <div className="wn-table-card">
          <div className="table-wrap">
           <table>
@@ -373,7 +379,7 @@ export default function PublicStorefront({slug}:{slug:string}){
       </section>
 
       <aside className="pr-sidebar">
-       <div className="pr-side-box">
+       <div className="pr-side-box pr-featured">
         <div className="pr-side-head">FEATURED ITEM</div>
         {featured?(
          <button type="button" className="pr-featured-card" onClick={()=>setSelected(featured)}>
@@ -397,8 +403,8 @@ export default function PublicStorefront({slug}:{slug:string}){
     <section className="pr-services-band" id="services">
      <div className="pr-wrap pr-services-inner">
       <div>
-       <span className="pr-hero-eyebrow">PROVIDING TRUSTED</span>
-       <h2>MEDICAL SERVICES & SUPPORT</h2>
+       <span className="pr-hero-eyebrow">Here to help</span>
+       <h2>Medical services & support</h2>
        <div className="pr-support-lines">
         {phoneTel&&<a href={'tel:'+phoneTel}><Phone size={18}/><div><small>Customer support</small><strong>{p.phone}</strong></div></a>}
         {p.email&&<a href={'mailto:'+p.email}><Mail size={18}/><div><small>Send us a message</small><strong>{p.email}</strong></div></a>}
@@ -442,44 +448,17 @@ export default function PublicStorefront({slug}:{slug:string}){
      </div>
     </section>
 
-    <footer className="pr-footer">
-     <div className="pr-wrap pr-footer-grid">
-      <div>
-       <h4>INFORMATION</h4>
-       <a href="#home">Home</a>
-       <a href="#stock">Medicine stock</a>
-       <a href="#licence">Drug licence</a>
-       <button type="button" onClick={()=>setLegal('privacy')}>Privacy policy</button>
-       <button type="button" onClick={()=>setLegal('terms')}>Terms & conditions</button>
-      </div>
-      <div>
-       <h4>SERVICES</h4>
-       <a href="#services">Medical support</a>
-       {p.address&&<a href={mapsHref(p.address)} target="_blank" rel="noopener noreferrer">Google Maps directions</a>}
-       {generalWa&&<a href={generalWa} target="_blank" rel="noopener noreferrer">WhatsApp enquiry</a>}
-      </div>
-      <div>
-       <h4>CONTACT INFO</h4>
-       <p>{p.address}</p>
-       {p.hours&&<p>Hours: {p.hours}</p>}
-       {phoneTel&&<p>{p.phone}</p>}
-       {p.email&&<p>{p.email}</p>}
-      </div>
-     </div>
-     <div className="pr-wrap pr-footer-bottom">
-      <span>© {new Date().getFullYear()} {p.name}. All rights reserved.</span>
-      <span>Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></span>
-     </div>
-    </footer>
+    <StoreFooter p={p} links={proLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit={<>Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></>}/>
+    <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={proLinks} p={p} phoneTel={phoneTel} wa={generalWa}/>
     {detailModal}
-    {legalModal}
+    {legalModal}{alertModal}
    </div>
   );
  }
 
  /* ==================== TIER 3: PREMIUM (Exact Wellnest Pharmacy editorial design) ==================== */
  return (
-  <div className={'wnx-page '+p.theme} id="home">
+  <div className={'wnx-page '+p.theme} id="home" lang={lang}>
    <a className="wn-skip" href="#stock">Skip to medicine stock</a>
 
    {p.announcement&&<div className="wnx-announce"><span>{p.announcement}</span></div>}
@@ -488,29 +467,24 @@ export default function PublicStorefront({slug}:{slug:string}){
     <div className="wnx-wrap wnx-min-header-inner">
      <a href="#home" className="wnx-logo">
       {p.logo?<img src={p.logo} alt={p.name} className="wnx-logo-img"/>:<span className="wnx-logo-badge">+</span>}
-      <div><strong>{p.name}</strong><small>{p.hospital?'Hospital Pharmacy':'Pharmacy'}</small></div>
+      <div><strong>{p.name}</strong><small>{p.hospital?tr('Hospital pharmacy','अस्पताल फार्मेसी'):tr('Pharmacy','फार्मेसी')}</small></div>
      </a>
-     <nav className={'wnx-nav '+(menuOpen?'open':'')} aria-label="Store navigation">
-      <a href="#home" onClick={()=>setMenuOpen(false)}>{t.home}</a>
-      <a href="#stock" onClick={()=>setMenuOpen(false)}>{t.stock}</a>
-      <a href="#services" onClick={()=>setMenuOpen(false)}>{t.services}</a>
-      <a href="#licence" onClick={()=>setMenuOpen(false)}>{t.licence}</a>
-      <a href="#contact" onClick={()=>setMenuOpen(false)}>{t.contact}</a>
-     </nav>
+     <nav className="wnx-nav" aria-label="Store navigation">{navLinks.map(l=><a key={l.id} href={'#'+l.id}>{l.label}</a>)}</nav>
      <div className="wnx-header-actions">
       <button type="button" className="wnx-lang-btn" aria-label="Switch language" onClick={()=>setLang(l=>l==='en'?'hi':'en')}>{lang==='en'?'हिं':'EN'}</button>
       <button type="button" className="wnx-search-ic" aria-label="Search medicines" onClick={goSearch}><Search size={16}/></button>
       <a href="#contact" className="wnx-btn wnx-btn-dark wnx-hide-xs">{t.enquire} <ArrowRight size={14}/></a>
-      <button type="button" className="wnx-menu-btn" aria-label="Toggle menu" onClick={()=>setMenuOpen(v=>!v)}>{menuOpen?<X size={20}/>:<Menu size={20}/>}</button>
+      {menuBtn}
      </div>
     </div>
    </header>
 
+   <StoreNotices timing={data.timing} offers={offers} lang={lang}/>
    <section className="wnx-min-hero" style={{backgroundImage:`url("${bannerUrl}")`}}>
     <div className="wnx-min-scrim" aria-hidden="true"/>
     <div className="wnx-wrap wnx-min-hero-inner">
      <div className="wnx-min-copy">
-      <span className="wnx-min-eyebrow">{p.hospital?'HOSPITAL PHARMACY':'LICENSED PHARMACY'} · #{p.licenseNumber||'ON RECORD'}</span>
+      <span className="wnx-min-eyebrow">{p.hospital?tr('Hospital pharmacy','अस्पताल फार्मेसी'):tr('Licensed pharmacy','लाइसेंस प्राप्त फार्मेसी')} · #{p.licenseNumber||tr('On record','रिकॉर्ड में')}</span>
       <h1>{p.name}</h1>
       <p className="wnx-min-tag">{t.tagline} <em>{t.closer}</em></p>
       <div className="wnx-min-ctas">
@@ -524,51 +498,17 @@ export default function PublicStorefront({slug}:{slug:string}){
 
    <div className="wnx-ribbon">
     <div className="wnx-wrap wnx-ribbon-inner">
-     <strong>A little closer. <em>A little more caring.</em></strong>
-     <span>Everyday essentials and a friendly face — right here in your neighbourhood.</span>
+     <strong>{tr('A little closer.','आपके और करीब।')} <em>{tr('A little more caring.','आपकी और परवाह।')}</em></strong>
+     <span>{tr('Everyday essentials and a friendly face — right here in your neighbourhood.','रोज़ की ज़रूरी दवाइयाँ, आपके अपने इलाके में।')}</span>
     </div>
    </div>
 
-   <section className="wnx-section white" id="highlights">
-    <div className="wnx-wrap">
-     <div className="wnx-head">
-      <div>
-       <span className="wnx-eyebrow">A THOUGHTFUL EVERYDAY EDIT</span>
-       <h2>Care for every <em>kind of day.</em></h2>
-      </div>
-     </div>
-     <div className="wnx-cat-grid">
-      <a href="#stock" onClick={()=>setFilter('all')} className="wnx-cat-card">
-       <span className="wnx-cat-ic"><Pill size={20}/></span>
-       <div><h3>All medicines</h3><p>{data.stock.length} {data.stock.length===1?'entry':'entries'} currently listed</p></div>
-       <ArrowRight size={16}/>
-      </a>
-      <a href="#stock" onClick={()=>setFilter('in_stock')} className="wnx-cat-card">
-       <span className="wnx-cat-ic"><CheckCircle2 size={20}/></span>
-       <div><h3>In stock now</h3><p>{inStockCount} ready at the store counter</p></div>
-       <ArrowRight size={16}/>
-      </a>
-      <a href="#licence" className="wnx-cat-card">
-       <span className="wnx-cat-ic"><Stethoscope size={20}/></span>
-       <div><h3>Registered pharmacist</h3><p>{p.pharmacist||'Supervised dispensing'}</p></div>
-       <ArrowRight size={16}/>
-      </a>
-      <a href="#licence" className="wnx-cat-card">
-       <span className="wnx-cat-ic"><ShieldCheck size={20}/></span>
-       <div><h3>Drug licence</h3><p>#{p.licenseNumber||'Disclosed on page'}</p></div>
-       <ArrowRight size={16}/>
-      </a>
-      <a href="#contact" className="wnx-cat-card">
-       <span className="wnx-cat-ic"><Clock size={20}/></span>
-       <div><h3>Store hours</h3><p>{p.hours||'Plan your visit before dropping by'}</p></div>
-       <ArrowRight size={16}/>
-      </a>
-      <a href="#contact" className="wnx-cat-card">
-       <span className="wnx-cat-ic"><MessageCircle size={20}/></span>
-       <div><h3>Direct enquiry</h3><p>Check availability via call or WhatsApp</p></div>
-       <ArrowRight size={16}/>
-      </a>
-     </div>
+   <section className="sf-facts" aria-label={lang==='hi'?'स्टोर की जानकारी':'Store details'}>
+    <div className="wnx-wrap sf-facts-grid">
+     <a href="#licence"><ShieldCheck size={20}/><div><strong>{lang==='hi'?'ड्रग लाइसेंस':'Drug licence'}</strong><small>{p.licenseNumber||tr('On record','रिकॉर्ड में')}</small></div></a>
+     <a href="#licence"><Stethoscope size={20}/><div><strong>{lang==='hi'?'फार्मासिस्ट':'Pharmacist'}</strong><small>{p.pharmacist||tr('Registered','रजिस्टर्ड')}</small></div></a>
+     <a href="#contact"><Clock size={20}/><div><strong>{lang==='hi'?'समय':'Store hours'}</strong><small>{p.hours||(lang==='hi'?'स्टोर से पूछें':'Ask the store')}</small></div></a>
+     <a href="#contact"><MessageCircle size={20}/><div><strong>{t.enquire}</strong><small>{lang==='hi'?'कॉल या WhatsApp':'Call or WhatsApp'}</small></div></a>
     </div>
    </section>
 
@@ -579,17 +519,12 @@ export default function PublicStorefront({slug}:{slug:string}){
        <span className="wnx-eyebrow">{t.invEyebrow}</span>
        <h2>{t.invTitle} <em>{t.invEm}</em></h2>
       </div>
-      <span className="wnx-status-pill"><i className={isFresh?'ok':'warn'}/>{isFresh?'UPDATED WITHIN 7 DAYS':'CONFIRM IN STORE'}</span>
+      <span className="wnx-status-pill"><i className={isFresh?'ok':'warn'}/>{isFresh?tr('Updated within 7 days','7 दिन के अंदर अपडेट'):tr('Confirm in store','स्टोर से पुष्टि करें')}</span>
      </div>
 
-     {!isFresh&&<div className="wn-warn-banner"><Clock size={16}/> Stock list was last updated on {dateLabel(data.stockUpdatedAt)}. Confirm availability at the store counter.</div>}
+     {!isFresh&&<div className="wn-warn-banner"><Clock size={16}/> {tr('Stock list was last updated on','स्टॉक पिछली बार अपडेट हुआ')} {dateLabel(data.stockUpdatedAt)}. {tr('Confirm availability at the store counter.','उपलब्धता स्टोर से पूछ लें।')}</div>}
 
-     {categories.length>1&&(
-      <div className="wnx-cat-pills" role="tablist" aria-label="Medicine categories">
-       <button type="button" className={category==='All'?'active':''} onClick={()=>setCategory('All')}>{t.all}</button>
-       {categories.map(c=><button key={c} type="button" className={category===c?'active':''} onClick={()=>setCategory(c)}>{c}</button>)}
-      </div>
-     )}
+     <CategoryTiles items={categories} total={data.stock.length} value={category} onChange={setCategory} lang={lang}/>
 
      <div className="wnx-catalog-bar">
       <div className="wnx-pills" role="tablist">
@@ -600,7 +535,7 @@ export default function PublicStorefront({slug}:{slug:string}){
       <div className="wnx-tools">
        <div className="wnx-search-box">
         <Search size={16}/>
-        <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search medicines" aria-label="Search medicines"/>
+        <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} placeholder={tr('Search medicines','दवा खोजें')} aria-label="Search medicines"/>
         {q&&<button type="button" aria-label="Clear search" onClick={()=>setQ('')}><X size={14}/></button>}
        </div>
        <div className="wnx-toggle">
@@ -610,11 +545,9 @@ export default function PublicStorefront({slug}:{slug:string}){
       </div>
      </div>
 
-     <p className="wnx-count" aria-live="polite">{stockList.length} {stockList.length===1?'item':'items'} to explore</p>
+     <p className="wnx-count" aria-live="polite">{stockList.length} {lang==='hi'?'दवाएँ':stockList.length===1?'medicine':'medicines'}</p>
 
-     {stockList.length===0?(
-      <div className="wn-empty"><Pill size={30}/><h3>No matching medicines</h3><p>Try clearing your search or contact our pharmacy counter.</p></div>
-     ):view==='grid'?(
+     {stockList.length===0?noMatch:view==='grid'?(
       <div className="wnx-grid">
        {stockList.map(r=>{
         const added=enquiryIds.includes(r.id);
@@ -622,17 +555,17 @@ export default function PublicStorefront({slug}:{slug:string}){
         <div className="wnx-card" key={r.id}>
          <button type="button" className="wnx-card-click" onClick={()=>setSelected(r)}>
           <div className="wnx-card-img">
-           {r.image?<img src={r.image} alt={r.medicine}/>:<Pill size={30}/>}
+           {r.image?<img src={r.image} alt="" loading="lazy"/>:<Pill size={30}/>}
            <span className={'wnx-tag '+(r.quantity>0?'in':'out')}>{r.quantity>0?`${t.inStock} · ${r.quantity}`:t.outStock}</span>
           </div>
           <div className="wnx-card-body">
            <h3>{r.medicine}</h3>
-           <p>{r.generic||r.manufacturer||'Pharmacy item'}</p>
+           <p>{r.generic||r.manufacturer||tr('Pharmacy item','फार्मेसी आइटम')}</p>
           </div>
          </button>
          <div className="wnx-card-foot wnx-card-foot-pad">
-          <span>{p.hospital&&r.salePrice!==null?`₹${r.salePrice.toFixed(2)}`:r.quantity>0?'Available':'Ask counter'}</span>
-          <button type="button" className={'wnx-add-btn '+(added?'added':'')} onClick={()=>toggleEnquiry(r.id)}>{added?t.addedList:t.addList}</button>
+          <span>{p.hospital&&r.salePrice!==null?`₹${r.salePrice.toFixed(2)}`:r.quantity>0?t.inStock:tr('Ask store','स्टोर से पूछें')}</span>
+          {alerts&&r.quantity===0?<button type="button" className="wnx-add-btn notify" onClick={()=>askAbout(r)}><Bell size={13}/>{askLabel}</button>:<button type="button" className={'wnx-add-btn '+(added?'added':'')} onClick={()=>toggleEnquiry(r.id)}>{added?t.addedList:t.addList}</button>}
          </div>
         </div>
        );})}
@@ -641,7 +574,7 @@ export default function PublicStorefront({slug}:{slug:string}){
       <div className="wn-table-card">
        <div className="table-wrap">
         <table>
-         <thead><tr><th>Photo</th><th>Medicine</th><th>Manufacturer</th><th>Generic name</th><th>Stock</th>{p.hospital&&<><th>Purchase ₹</th><th>Sale ₹</th></>}<th>Action</th></tr></thead>
+         <thead><tr><th>{tr('Photo','फ़ोटो')}</th><th>{tr('Medicine','दवा')}</th><th>{tr('Manufacturer','कंपनी')}</th><th>{tr('Generic name','जेनेरिक नाम')}</th><th>{tr('Stock','स्टॉक')}</th>{p.hospital&&<><th>Purchase ₹</th><th>Sale ₹</th></>}<th>{tr('Action','जानकारी')}</th></tr></thead>
          <tbody>
           {stockList.map(r=>(
            <tr key={r.id}>
@@ -651,7 +584,7 @@ export default function PublicStorefront({slug}:{slug:string}){
             <td>{r.generic||'—'}</td>
             <td><span className={'wn-stock-pill '+(r.quantity>0?'in':'out')}>{r.quantity}</span></td>
             {p.hospital&&<><td>{r.purchasePrice!==null?`₹${r.purchasePrice.toFixed(2)}`:'—'}</td><td>{r.salePrice!==null?`₹${r.salePrice.toFixed(2)}`:'—'}</td></>}
-            <td><button type="button" className="text-link" onClick={()=>setSelected(r)}>Details</button></td>
+            <td><button type="button" className="text-link" onClick={()=>setSelected(r)}>{tr('Details','देखें')}</button></td>
            </tr>
           ))}
          </tbody>
@@ -659,24 +592,23 @@ export default function PublicStorefront({slug}:{slug:string}){
        </div>
       </div>
      )}
-     <p className="wnx-note">Information is supplied directly by {p.name}. This website does not sell or dispense medicines online.</p>
     </div>
    </section>
 
    <section className="wnx-services" id="services">
     <div className="wnx-wrap wnx-services-grid">
      <div className="wnx-services-copy">
-      <span className="wnx-eyebrow light">HERE WHEN YOU NEED US</span>
-      <h2>Good care goes beyond <em>the counter.</em></h2>
-      <p>Clear licence records, pharmacist supervision, and direct store contact — all in one calm place.</p>
-      <a href="#contact" className="wnx-btn wnx-btn-cream">Talk to our team <ArrowRight size={15}/></a>
+      <span className="wnx-eyebrow light">{tr('HERE WHEN YOU NEED US','जब भी ज़रूरत हो')}</span>
+      <h2>{t.srvTitle} <em>{t.srvEm}</em></h2>
+      <p>{tr('Clear licence records, pharmacist supervision, and direct store contact — all in one calm place.','लाइसेंस की जानकारी, फार्मासिस्ट की देखरेख और स्टोर से सीधा संपर्क, सब एक जगह।')}</p>
+      <a href="#contact" className="wnx-btn wnx-btn-cream">{tr('Talk to our team','हमसे बात करें')} <ArrowRight size={15}/></a>
      </div>
      <div className="wnx-srv-list">
       {([
-       ['01','Medicine availability','Check listed medicines anytime before visiting the store.'],
-       ['02','Everyday product enquiries','Quick help from the pharmacy counter via phone or WhatsApp.'],
-       ['03','Registered pharmacist care',`Dispensing supervised by ${p.pharmacist||'our registered pharmacist'}.`],
-       ['04','Plan your store visit','Address, timings, and licence details before dropping by.']
+       ['01',tr('Medicine availability','दवा की उपलब्धता'),tr('Check listed medicines anytime before visiting the store.','स्टोर आने से पहले कभी भी दवा देख लें।')],
+       ['02',tr('Everyday product enquiries','रोज़मर्रा की पूछताछ'),tr('Quick help from the pharmacy counter via phone or WhatsApp.','फ़ोन या WhatsApp पर तुरंत मदद।')],
+       ['03',tr('Registered pharmacist care','रजिस्टर्ड फार्मासिस्ट'),lang==='hi'?`दवाइयाँ ${p.pharmacist||'रजिस्टर्ड फार्मासिस्ट'} की देखरेख में दी जाती हैं।`:`Dispensing supervised by ${p.pharmacist||'our registered pharmacist'}.`],
+       ['04',tr('Plan your store visit','स्टोर आने की तैयारी'),tr('Address, timings, and licence details before dropping by.','पता, समय और लाइसेंस की जानकारी पहले से देखें।')]
       ] as const).map(([num,title,desc])=>(
        <div className="wnx-srv-row" key={num}>
         <span className="wnx-srv-num">{num}</span>
@@ -692,8 +624,8 @@ export default function PublicStorefront({slug}:{slug:string}){
     <div className="wnx-wrap">
      <div className="wnx-head">
       <div>
-       <span className="wnx-eyebrow">TRUST & DISCLOSURE</span>
-       <h2>Care that feels <em>like it belongs.</em></h2>
+       <span className="wnx-eyebrow">{tr('TRUST & DISCLOSURE','विश्वास और लाइसेंस')}</span>
+       <h2>{t.trustTitle} <em>{t.trustEm}</em></h2>
       </div>
      </div>
      {p.about&&<p className="wnx-about-story">{p.about}</p>}
@@ -702,41 +634,41 @@ export default function PublicStorefront({slug}:{slug:string}){
        <header className="wnx-trust-pro-head">
         <div className="wnx-trust-pro-title">
          <span className="wnx-trust-ic"><ShieldCheck size={19}/></span>
-         <div><h3>Pharmacy licence</h3><small>Statutory store disclosure</small></div>
+         <div><h3>{tr('Pharmacy licence','फार्मेसी लाइसेंस')}</h3><small>{tr('Statutory store disclosure','स्टोर की कानूनी जानकारी')}</small></div>
         </div>
-        <span className="wnx-verified-chip"><CheckCircle2 size={12}/> Disclosed</span>
+        <span className="wnx-verified-chip"><CheckCircle2 size={12}/> {tr('Disclosed','घोषित')}</span>
        </header>
        <dl className="wnx-trust-tiles">
-        <div><dt>Drug licence number(s)</dt><dd className="mono">{p.licenseNumber||'Not provided'}</dd></div>
-        <div><dt>Licence holder</dt><dd>{p.licenseHolder||'Not provided'}</dd></div>
-        <div><dt>Pharmacy category</dt><dd>{p.hospital?'Hospital pharmacy':'Retail pharmacy'}</dd></div>
-        <div><dt>Last published</dt><dd>{dateLabel(data.publishedAt)}</dd></div>
-        <div className="full"><dt>Licensed premises</dt><dd>{p.address||'Not provided'}</dd></div>
+        <div><dt>{tr('Drug licence number(s)','ड्रग लाइसेंस नंबर')}</dt><dd className="mono">{p.licenseNumber||tr('Not provided','उपलब्ध नहीं')}</dd></div>
+        <div><dt>{tr('Licence holder','लाइसेंस धारक')}</dt><dd>{p.licenseHolder||tr('Not provided','उपलब्ध नहीं')}</dd></div>
+        <div><dt>{tr('Pharmacy category','फार्मेसी का प्रकार')}</dt><dd>{p.hospital?tr('Hospital pharmacy','अस्पताल फार्मेसी'):tr('Retail pharmacy','रिटेल फार्मेसी')}</dd></div>
+        <div><dt>{tr('Last published','पिछली बार प्रकाशित')}</dt><dd>{dateLabel(data.publishedAt)}</dd></div>
+        <div className="full"><dt>{tr('Licensed premises','लाइसेंस का पता')}</dt><dd>{p.address||tr('Not provided','उपलब्ध नहीं')}</dd></div>
        </dl>
        <div className="wnx-trust-pro-foot">
-        <span>Self-disclosed by {p.name}</span>
-        {p.address&&<a href={mapsHref(p.address)} target="_blank" rel="noopener noreferrer">Directions <ExternalLink size={13}/></a>}
+        <span>{lang==='hi'?`${p.name} द्वारा दी गई जानकारी`:`Self-disclosed by ${p.name}`}</span>
+        {p.address&&<a href={mapsHref(p.address)} target="_blank" rel="noopener noreferrer">{tr('Directions','रास्ता')} <ExternalLink size={13}/></a>}
        </div>
       </article>
       <article className="wnx-trust-pro">
        <header className="wnx-trust-pro-head">
         <div className="wnx-trust-pro-title">
          <span className="wnx-trust-ic"><Stethoscope size={19}/></span>
-         <div><h3>Registered pharmacist</h3><small>Supervising pharmacy professional</small></div>
+         <div><h3>{tr('Registered pharmacist','रजिस्टर्ड फार्मासिस्ट')}</h3><small>{tr('Supervising pharmacy professional','देखरेख करने वाले फार्मासिस्ट')}</small></div>
         </div>
-        <span className="wnx-verified-chip"><CheckCircle2 size={12}/> On record</span>
+        <span className="wnx-verified-chip"><CheckCircle2 size={12}/> {tr('On record','रिकॉर्ड में')}</span>
        </header>
        <div className="wnx-pharm-pro">
         {p.photo?<img src={p.photo} alt={p.pharmacist||'Registered pharmacist'} className="wnx-pharm-portrait"/>:<div className="wnx-pharm-portrait mono">{(p.pharmacist||p.name||'P').slice(0,1).toUpperCase()}</div>}
         <dl className="wnx-pharm-dl">
-         <div><dt>Pharmacist name</dt><dd>{p.pharmacist||'Not provided'}</dd></div>
-         <div><dt>Registration number</dt><dd className="mono">{p.registration||'Not provided'}</dd></div>
-         <div><dt>Store role</dt><dd>Registered Pharmacist</dd></div>
+         <div><dt>{tr('Pharmacist name','फार्मासिस्ट का नाम')}</dt><dd>{p.pharmacist||tr('Not provided','उपलब्ध नहीं')}</dd></div>
+         <div><dt>{tr('Registration number','रजिस्ट्रेशन नंबर')}</dt><dd className="mono">{p.registration||tr('Not provided','उपलब्ध नहीं')}</dd></div>
+         <div><dt>{tr('Store role','स्टोर में भूमिका')}</dt><dd>{tr('Registered Pharmacist','रजिस्टर्ड फार्मासिस्ट')}</dd></div>
         </dl>
        </div>
        <div className="wnx-trust-pro-foot">
-        <span>Dispensing supervised in store</span>
-        <a href="#contact">Enquire <ArrowRight size={13}/></a>
+        <span>{tr('Dispensing supervised in store','दवाइयाँ फार्मासिस्ट की देखरेख में')}</span>
+        <a href="#contact">{t.enquire} <ArrowRight size={13}/></a>
        </div>
       </article>
      </div>
@@ -745,8 +677,8 @@ export default function PublicStorefront({slug}:{slug:string}){
 
    <div className="wnx-ribbon">
     <div className="wnx-wrap wnx-ribbon-inner">
-     <strong>A familiar face. <em>A little closer.</em></strong>
-     {p.address&&<a href={mapsHref(p.address)} target="_blank" rel="noopener noreferrer" className="wnx-btn wnx-btn-dark">Find your way here <ExternalLink size={14}/></a>}
+     <strong>{tr('A familiar face.','जाना-पहचाना स्टोर।')} <em>{tr('A little closer.','आपके करीब।')}</em></strong>
+     {p.address&&<a href={mapsHref(p.address)} target="_blank" rel="noopener noreferrer" className="wnx-btn wnx-btn-dark">{tr('Find your way here','रास्ता देखें')} <ExternalLink size={14}/></a>}
     </div>
    </div>
 
@@ -754,63 +686,35 @@ export default function PublicStorefront({slug}:{slug:string}){
     <div className="wnx-wrap">
      <div className="wnx-head">
       <div>
-       <span className="wnx-eyebrow">VISIT OR ENQUIRE</span>
-       <h2>We’re just around <em>the corner.</em></h2>
+       <span className="wnx-eyebrow">{tr('VISIT OR ENQUIRE','आएँ या पूछें')}</span>
+       <h2>{t.contactTitle} <em>{t.contactEm}</em></h2>
       </div>
      </div>
      <div className="wnx-contact-grid">
       <div className="wnx-contact-list">
-       <div className="wnx-contact-item"><MapPin size={18}/><div><strong>Come find us</strong><p>{p.address||'Address not provided'}</p>{p.address&&<a href={mapsHref(p.address)} target="_blank" rel="noopener noreferrer">Get directions <ArrowRight size={13}/></a>}</div></div>
-       {p.hours&&<div className="wnx-contact-item"><Clock size={18}/><div><strong>When we’re here</strong><p>{p.hours}</p></div></div>}
-       {phoneTel&&<div className="wnx-contact-item"><Phone size={18}/><div><strong>Give us a ring</strong><p>{p.phone}</p><a href={'tel:'+phoneTel}>Call the pharmacy <ArrowRight size={13}/></a></div></div>}
-       {p.email&&<div className="wnx-contact-item"><Mail size={18}/><div><strong>Send us a note</strong><p>{p.email}</p><a href={'mailto:'+p.email}>Email the pharmacy <ArrowRight size={13}/></a></div></div>}
-       {generalWa&&<div className="wnx-contact-item"><MessageCircle size={18}/><div><strong>Chat with our team</strong><p>Quick medicine availability checks on WhatsApp.</p><a href={generalWa} target="_blank" rel="noopener noreferrer">Message us on WhatsApp <ArrowRight size={13}/></a></div></div>}
+       <div className="wnx-contact-item"><MapPin size={18}/><div><strong>{tr('Come find us','हमारा पता')}</strong><p>{p.address||tr('Address not provided','पता उपलब्ध नहीं')}</p>{p.address&&<a href={mapsHref(p.address)} target="_blank" rel="noopener noreferrer">{tr('Get directions','रास्ता देखें')} <ArrowRight size={13}/></a>}</div></div>
+       {p.hours&&<div className="wnx-contact-item"><Clock size={18}/><div><strong>{tr('When we’re here','खुलने का समय')}</strong><p>{p.hours}</p></div></div>}
+       {phoneTel&&<div className="wnx-contact-item"><Phone size={18}/><div><strong>{tr('Give us a ring','हमें कॉल करें')}</strong><p>{p.phone}</p><a href={'tel:'+phoneTel}>{t.call} <ArrowRight size={13}/></a></div></div>}
+       {p.email&&<div className="wnx-contact-item"><Mail size={18}/><div><strong>{tr('Send us a note','ईमेल भेजें')}</strong><p>{p.email}</p><a href={'mailto:'+p.email}>{tr('Email the pharmacy','ईमेल करें')} <ArrowRight size={13}/></a></div></div>}
+       {generalWa&&<div className="wnx-contact-item"><MessageCircle size={18}/><div><strong>{tr('Chat with our team','WhatsApp पर बात करें')}</strong><p>{tr('Quick medicine availability checks on WhatsApp.','दवा है या नहीं, WhatsApp पर तुरंत पूछें।')}</p><a href={generalWa} target="_blank" rel="noopener noreferrer">{tr('Message us on WhatsApp','मैसेज भेजें')} <ArrowRight size={13}/></a></div></div>}
       </div>
       <div className="wnx-enquiry-card">
-       <h3>How can we help?</h3>
-       <p>Enter a medicine name to start a direct enquiry with {p.name}. Please do not share sensitive prescription or health records here.</p>
-       <label className="field"><span>Medicine name (optional)</span><input value={enquiryMed} onChange={e=>setEnquiryMed(e.target.value)} maxLength={120} placeholder="e.g. Paracetamol 650 mg"/></label>
+       <h3>{t.helpTitle}</h3>
+       <p>{tr('Enter a medicine name and ask the store directly. Please do not share prescriptions or health records here.','दवा का नाम लिखकर सीधे स्टोर से पूछें। यहाँ पर्चा या निजी स्वास्थ्य जानकारी न भेजें।')}</p>
+       <label className="field"><span>{tr('Medicine name (optional)','दवा का नाम (वैकल्पिक)')}</span><input value={enquiryMed} onChange={e=>setEnquiryMed(e.target.value)} maxLength={120} placeholder={tr('e.g. Paracetamol 650 mg','जैसे Paracetamol 650 mg')}/></label>
        <div className="wnx-enq-grid">
-        {customWa&&<a href={customWa} target="_blank" rel="noopener noreferrer" className="wnx-btn wnx-btn-dark"><MessageCircle size={15}/> Ask on WhatsApp</a>}
-        {phoneTel&&<a href={'tel:'+phoneTel} className="wnx-btn wnx-btn-outline"><Phone size={15}/> Call pharmacy</a>}
+        {customWa&&<a href={customWa} target="_blank" rel="noopener noreferrer" className="wnx-btn wnx-btn-dark"><MessageCircle size={15}/> {tr('Ask on WhatsApp','WhatsApp पर पूछें')}</a>}
+        {phoneTel&&<a href={'tel:'+phoneTel} className="wnx-btn wnx-btn-outline"><Phone size={15}/> {t.call}</a>}
        </div>
-       <button type="button" className="wnx-copy-link" onClick={copyStoreLink}>{linkCopied?'Store link copied!':'Copy store link to share'}</button>
+       <button type="button" className="wnx-copy-link" onClick={copyStoreLink}>{linkCopied?t.copied:t.copyLink}</button>
       </div>
      </div>
      {p.address&&<div className="wnx-map-wide"><iframe title={p.name+' map'} loading="lazy" referrerPolicy="no-referrer-when-downgrade" src={'https://maps.google.com/maps?q='+encodeURIComponent(p.address)+'&output=embed'}/></div>}
     </div>
    </section>
 
-   <footer className="wnx-footer">
-    <div className="wnx-wrap wnx-footer-grid">
-     <div>
-      <div className="wnx-logo light">
-       {p.logo?<img src={p.logo} alt={p.name} className="wnx-logo-img"/>:<span className="wnx-logo-badge light">+</span>}
-       <div><strong>{p.name}</strong><small>{p.hospital?'HOSPITAL PHARMACY':'PHARMACY & WELLNESS'}</small></div>
-      </div>
-      <p className="wnx-footer-tag">Everyday health, <em>closer to home.</em><br/>A little more care, right around the corner.</p>
-     </div>
-     <div>
-      <span className="wnx-footer-head">EXPLORE</span>
-      <a href="#home">Home</a>
-      <a href="#stock">Medicine stock</a>
-      <a href="#services">Services</a>
-      <a href="#licence">Drug licence</a>
-      <a href="#contact">Contact</a>
-     </div>
-     <div>
-      <span className="wnx-footer-head">LEGAL</span>
-      <a href="#licence">Licence #{p.licenseNumber||'On record'}</a>
-      <button type="button" onClick={()=>setLegal('privacy')}>Privacy policy</button>
-      <button type="button" onClick={()=>setLegal('terms')}>Terms & conditions</button>
-      <a href="#home" className="wnx-back-top"><ArrowUp size={13}/> Back to top</a>
-     </div>
-    </div>
-    <div className="wnx-wrap wnx-footer-bottom">
-     <span>© {new Date().getFullYear()} {p.name}. All rights reserved.</span>
-     <span>{p.address||''}</span>
-    </div>
-   </footer>
+   <StoreFooter p={p} links={navLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} lang={lang}/>
+   <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={navLinks} p={p} phoneTel={phoneTel} wa={generalWa} lang={lang} onLang={()=>setLang(l=>l==='en'?'hi':'en')}/>
 
    {enquiryItems.length>0&&(
     <button type="button" className="wnx-list-fab" onClick={()=>setListOpen(true)}>
@@ -845,7 +749,7 @@ export default function PublicStorefront({slug}:{slug:string}){
    {generalWa&&<a href={generalWa} target="_blank" rel="noopener noreferrer" className="wnx-wa-fab" aria-label="Chat on WhatsApp"><MessageCircle size={24}/></a>}
 
    {detailModal}
-   {legalModal}
+   {legalModal}{alertModal}
   </div>
  );
 }

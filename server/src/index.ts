@@ -7,12 +7,15 @@ import rateLimit from 'express-rate-limit';
 import {z,ZodError} from 'zod';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {User,Session,Store,Billing,BillingAudit,PasswordReset} from './models.js';
+import {User,Session,Store,Billing,BillingAudit,PasswordReset,GatewayPlan,Callback,Visit,StockAlert} from './models.js';
+import {checkDomain,getDomain,isPlatformHost,removeDomain,setDomain,slugForDomain} from './custom-domain.js';
 import {classifyHost,reservedSlugs,type HostRoute} from './domain.js';
 import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,refreshBilling,cancelBilling,changePlan,getBillingReceipt,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
 import {signupSchema,loginSchema,forgotPasswordSchema,resetPasswordSchema,storeSchema,stockSchema,versionSchema,publishIssues,slugSchema} from './validation.js';
 import {hashPassword,verifyPassword,token,digest} from './security.js';
 import adminRouter,{requireAdmin,requireOwner} from './admin.js';
+import {requestCallback} from './callbacks.js';
+import {recordEvent,requestAlert,getGrowth,getFeatures,saveExtras,finishAlert,deleteAlert,storeFeatures,extrasOf} from './growth.js';
 import {canSignIn,canPublishStore,nextSlots} from './admin-core.js';
 import {cloudinaryEnabled,uploadImageToCloudinary} from './cloudinary.js';
 import {startKeepAlive} from './keep-alive.js';
@@ -45,7 +48,8 @@ app.use(express.json({limit:'3mb'}));
 app.use(cookieParser());
 app.use('/api',(req,res,next)=>{const route=res.locals.hostRoute as HostRoute;if(route.kind==='tenant'&&req.path!=='/config'&&!req.path.startsWith('/public/')){res.status(404).json({error:'Endpoint not available on a pharmacy website.'});return}next()});
 app.use('/api',rateLimit({windowMs:60_000,limit:150,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again shortly.'}}));
-app.use('/api',(req,res,next)=>{if(req.method!=='GET'&&req.method!=='HEAD'&&req.get('origin')!==origin){res.status(403).json({error:'Invalid request origin'});return}next()});
+app.use('/api',(req,res,next)=>{// Anonymous website visitors post from the pharmacy's own domain and carry no session.
+ if(req.method!=='GET'&&req.method!=='HEAD'&&req.get('origin')!==origin&&!/^\/public\/[a-z0-9-]+\/(event|alert)$/.test(req.path)){res.status(403).json({error:'Invalid request origin'});return}next()});
 app.use('/api',(req,res,next)=>{res.setHeader('Cache-Control','no-store');next()});
 const authLimit=rateLimit({windowMs:15*60_000,limit:15,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many login attempts. Try again later.'}});
 const cookie=production?'__Host-urbexon_session':'urbexon_session',cookieOptions={httpOnly:true,secure:production,sameSite:'lax' as const,path:'/'};
@@ -64,7 +68,14 @@ async function login(res:Response,user:{_id:mongoose.Types.ObjectId,name:string,
  const t=token();await Session.create({tokenHash:digest(t),userId:user._id,userRevision:user.revision??0,expiresAt:new Date(Date.now()+sessionMs)});
  res.cookie(cookie,t,{...cookieOptions,maxAge:sessionMs});res.json({name:user.name,email:user.email,role:user.role??'owner'});
 }
-app.get('/api/config',(_req,res)=>{const route=res.locals.hostRoute as HostRoute;res.json({adminOrigin:origin,baseDomain:baseDomain||null,tenantSlug:route.kind==='tenant'?route.slug:null, ...(route.kind==='admin'?{billing:billingConfig(),cloudinaryEnabled:cloudinaryEnabled()}:{})})});
+app.get('/api/config',async(req,res)=>{
+ const route=res.locals.hostRoute as HostRoute;let tenantSlug=route.kind==='tenant'?route.slug:null,unknownHost=false;
+ // Custom domains reach the API through the shared frontend proxy, so the browser reports its own hostname. Only public data depends on it.
+ const host=typeof req.query.host==='string'?req.query.host.toLowerCase().slice(0,253):'';
+ if(route.kind==='admin'&&host&&!isPlatformHost(host)){tenantSlug=await slugForDomain(host);unknownHost=!tenantSlug}
+ res.json({adminOrigin:origin,baseDomain:baseDomain||null,tenantSlug,unknownHost,...(route.kind==='admin'?{billing:await billingConfig(),cloudinaryEnabled:cloudinaryEnabled(),supportPhone:(process.env.SUPPORT_PHONE??'').trim()||null}:{})});
+});
+app.post('/api/callbacks',rateLimit({windowMs:10*60_000,limit:20,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again in a few minutes.'}}),requestCallback);
 app.post('/api/auth/register',authLimit,async(req,res)=>{const p=signupSchema.parse(req.body);const u=await User.create({name:p.name,email:p.email,passwordHash:await hashPassword(p.password)});await login(res,u,req)});
 const dummy=await hashPassword('not-a-real-account-password');
 app.post('/api/auth/login',authLimit,async(req,res)=>{const p=loginSchema.parse(req.body),u=await User.findOne({email:p.email});const valid=await verifyPassword(p.password,u?.passwordHash??dummy);if(!u||!valid)throw fail(401,'Incorrect email or password.');await login(res,u,req)});
@@ -108,7 +119,7 @@ app.post('/api/uploads/image',auth,requireOwner,async(req,res)=>{
 });
 app.use('/api/stores',auth,requireOwner);
 const owned=async(req:Request,res:Response)=>{const id=String(req.params.id);if(!mongoose.isValidObjectId(id))throw fail(404,'Store not found');const s=await Store.findOne({_id:id,owner:res.locals.user._id}).lean();if(!s)throw fail(404,'Store not found');return s};
-const response=(s:any)=>({id:String(s._id),profile:s.profile,stock:s.stock,stockUpdatedAt:s.stockUpdatedAt,publishedAt:s.publishedAt,published:!!s.published,moderation:s.moderation??'active',moderationReason:s.moderationReason??'',review:s.review??'pending',reviewReason:s.reviewReason??'',version:s.version});
+const response=(s:any)=>({id:String(s._id),profile:s.profile,stock:s.stock,stockUpdatedAt:s.stockUpdatedAt,publishedAt:s.publishedAt,published:!!s.published,moderation:s.moderation??'active',moderationReason:s.moderationReason??'',review:s.review??'pending',reviewReason:s.reviewReason??'',customDomain:s.customDomain?.status==='active'&&s.features?.customDomain!==false?s.customDomain.host:null,version:s.version});
 app.get('/api/stores',async(_req,res)=>{const stores=await Store.find({owner:res.locals.user._id}).sort({createdAt:1}).lean();res.json(stores.map(response))});
 app.post('/api/stores',async(req,res)=>{
  const p=storeSchema.parse(req.body);if(reservedHosts.has(p.slug))throw fail(422,'This website name is reserved.');
@@ -129,6 +140,16 @@ app.put('/api/stores/:id/profile',async(req,res)=>{const s=await owned(req,res);
 app.put('/api/stores/:id/stock',async(req,res)=>{const s=await owned(req,res);const {stock,version}=z.object({stock:stockSchema,version:versionSchema}).strict().parse(req.body);await update(req,res,s,version,{stock,stockUpdatedAt:new Date()})});
 app.post('/api/stores/:id/publish',async(req,res)=>{const s=await owned(req,res);const {version}=z.object({version:versionSchema}).parse(req.body);if(!canPublishStore(s.moderation))throw fail(403,'This website is suspended. Contact Urbexon support.');const p=storeSchema.parse(s.profile),stock=stockSchema.parse(s.stock);const missing=publishIssues(p,stock,s.stockUpdatedAt??null);if(missing.length)throw fail(422,'Complete before publishing: '+missing.join('; '));await assertCanPublish(s);const now=new Date();await update(req,res,s,version,{published:{profile:p,stock,stockUpdatedAt:s.stockUpdatedAt},publishedAt:now})});
 app.post('/api/stores/:id/unpublish',async(req,res)=>{const s=await owned(req,res);const {version}=z.object({version:versionSchema}).parse(req.body);await update(req,res,s,version,{published:null})});
+const domainLimit=rateLimit({windowMs:60_000,limit:12,standardHeaders:'draft-7',legacyHeaders:false,keyGenerator:(_req,res)=>String(res.locals.user._id),message:{error:'Too many domain checks. Wait a minute and try again.'}});
+app.get('/api/stores/:id/domain',getDomain);
+app.post('/api/stores/:id/domain',domainLimit,setDomain);
+app.post('/api/stores/:id/domain/check',domainLimit,checkDomain);
+app.delete('/api/stores/:id/domain',domainLimit,removeDomain);
+app.get('/api/stores/:id/growth',getGrowth);
+app.get('/api/stores/:id/features',getFeatures);
+app.put('/api/stores/:id/extras',saveExtras);
+app.post('/api/stores/:id/alerts/:alertId/informed',finishAlert);
+app.delete('/api/stores/:id/alerts/:alertId',deleteAlert);
 app.get('/api/stores/:id/billing',getBilling);
 app.post('/api/stores/:id/billing/create',createBilling);
 app.post('/api/stores/:id/billing/refresh',refreshBilling);
@@ -136,10 +157,13 @@ app.post('/api/stores/:id/billing/cancel',cancelBilling);
 app.post('/api/stores/:id/billing/change-plan',changePlan);
 app.get('/api/stores/:id/billing/receipt',getBillingReceipt);
 app.get('/api/stores/:id/billing/history',listBillingHistory);
-app.get('/api/public/:slug',async(req,res)=>{const slug=slugSchema.parse(req.params.slug),route=res.locals.hostRoute as HostRoute;if(route.kind==='tenant'&&slug!==route.slug)throw fail(404,'Pharmacy not found on this host.');const s=await Store.findOne({slug,published:{$ne:null},moderation:{$ne:'suspended'}}).select('_id published publishedAt').lean();if(!s)throw fail(404,'This pharmacy website is not published.');if(!(await isPublicBillingAllowed(s._id)))throw fail(402,'This pharmacy website subscription has expired. Contact the pharmacy directly.');const snap=s.published as {profile:z.infer<typeof storeSchema>,stock:z.infer<typeof stockSchema>,stockUpdatedAt:Date};const {photoConsent,...profile}=snap.profile;const stock=snap.stock.map(r=>({id:r.id,medicine:r.medicine,quantity:r.quantity,manufacturer:r.manufacturer,generic:r.generic,image:r.image??'',...(profile.hospital?{purchasePrice:r.purchasePrice,salePrice:r.salePrice}:{})}));res.json({profile,stock,stockUpdatedAt:snap.stockUpdatedAt,publishedAt:s.publishedAt})});
+const publicLimit=(windowMs:number,limit:number)=>rateLimit({windowMs,limit,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again in a few minutes.'}});
+app.post('/api/public/:slug/event',publicLimit(60_000,60),recordEvent);
+app.post('/api/public/:slug/alert',publicLimit(10*60_000,8),requestAlert);
+app.get('/api/public/:slug',async(req,res)=>{const slug=slugSchema.parse(req.params.slug),route=res.locals.hostRoute as HostRoute;if(route.kind==='tenant'&&slug!==route.slug)throw fail(404,'Pharmacy not found on this host.');const s=await Store.findOne({slug,published:{$ne:null},moderation:{$ne:'suspended'}}).select('_id published publishedAt features extras').lean();if(!s)throw fail(404,'This pharmacy website is not published.');if(!(await isPublicBillingAllowed(s._id)))throw fail(402,'This pharmacy website subscription has expired. Contact the pharmacy directly.');const snap=s.published as {profile:z.infer<typeof storeSchema>,stock:z.infer<typeof stockSchema>,stockUpdatedAt:Date};const {photoConsent,...profile}=snap.profile;const stock=snap.stock.map(r=>({id:r.id,medicine:r.medicine,quantity:r.quantity,manufacturer:r.manufacturer,generic:r.generic,image:r.image??'',...(profile.hospital?{purchasePrice:r.purchasePrice,salePrice:r.salePrice}:{})}));const features=await storeFeatures(s),x=extrasOf(s);res.json({profile,stock,stockUpdatedAt:snap.stockUpdatedAt,publishedAt:s.publishedAt,features,offers:features.offers?x.offers:[],timing:features.openStatus?{openTime:x.openTime,closeTime:x.closeTime,closedDays:x.closedDays,closedUntil:x.closedUntil,closedNote:x.closedNote}:null})});
 app.use('/api',(_req,res)=>res.status(404).json({error:'Endpoint not found.'}));
 const publicDir=fileURLToPath(new URL('../../client/dist',import.meta.url));
 app.use(express.static(publicDir,{index:false,maxAge:production?'1h':0}));
 app.get(/.*/, (req,res,next)=>{const route=res.locals.hostRoute as HostRoute;if(route.kind==='tenant'&&req.path!=='/'){if(req.path==='/p/'+route.slug){res.redirect(301,'/');return}res.status(404).send('Page not found');return}res.sendFile(path.join(publicDir,'index.html'),err=>{if(err)next(err)})});
 app.use((err:any,_req:Request,res:Response,_next:NextFunction)=>{if(res.headersSent)return _next(err);if(err instanceof ZodError){res.status(422).json({error:err.issues.map(i=>i.path.join('.')+': '+i.message).join('; ')});return}if(err?.code===11000){res.status(409).json({error:'Email or website address already exists.'});return}const status=Number.isInteger(err.status)&&err.status>=400&&err.status<500?err.status:500;if(status===500)console.error('Request failed:',err?.name??'Error');res.status(status).json({error:status===500?'Something went wrong. Please try again.':status===413?'Request too large. Use smaller images or fewer rows.':err.message??'Invalid request.'})});
-try{await mongoose.connect(process.env.MONGODB_URI??'mongodb://127.0.0.1:27017/urbexon_pharmacy',{serverSelectionTimeoutMS:5000});await Promise.all([User.init(),Session.init(),Store.init(),Billing.init(),BillingAudit.init(),PasswordReset.init()]);const server=app.listen(Number(process.env.PORT??4000),()=>{console.log('Urbexon API ready');startKeepAlive()});const shutdown=()=>server.close(()=>void mongoose.disconnect().then(()=>process.exit(0)));process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown)}catch(err){console.error('MongoDB connection or startup failed. Check MONGODB_URI and database availability.');process.exit(1)}
+try{await mongoose.connect(process.env.MONGODB_URI??'mongodb://127.0.0.1:27017/urbexon_pharmacy',{serverSelectionTimeoutMS:5000});await Promise.all([User.init(),Session.init(),Store.init(),Billing.init(),BillingAudit.init(),PasswordReset.init(),GatewayPlan.init(),Callback.init(),Visit.init(),StockAlert.init()]);const server=app.listen(Number(process.env.PORT??4000),()=>{console.log('Urbexon API ready');startKeepAlive()});const shutdown=()=>server.close(()=>void mongoose.disconnect().then(()=>process.exit(0)));process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown)}catch(err){console.error('MongoDB connection or startup failed. Check MONGODB_URI and database availability.');process.exit(1)}

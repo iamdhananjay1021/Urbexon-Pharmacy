@@ -1,46 +1,55 @@
 import {Router,type Request,type Response,type NextFunction} from 'express';
 import mongoose from 'mongoose';
 import {z} from 'zod';
-import {User,Session,Store,Billing,BillingAudit} from './models.js';
+import {User,Session,Store,Billing,BillingAudit,Callback,PlanSettings} from './models.js';
+import {getPlanSettings,savePlanSettings} from './plans.js';
+import {automaticDomains,detachDomain} from './custom-domain.js';
 import {effectiveStoreState,escapeRegex,isAdmin,revisionFilter} from './admin-core.js';
 import {billingGraceDays,reconcileSubscription} from './billing.js';
 import {subscriptionAccess} from './billing-core.js';
+import {adminGrowth} from './growth.js';
 const fail=(status:number,message:string)=>Object.assign(new Error(message),{status});
 const pagination=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),q:z.string().trim().max(100).default('')});
 const moderationInput=z.object({version:z.number().int().nonnegative(),action:z.enum(['suspend','restore','reviewed','needs_changes','pending']),reason:z.string().trim().min(5).max(500)}).strict();
 const accountInput=z.object({revision:z.number().int().nonnegative(),action:z.enum(['disable','enable']),reason:z.string().trim().min(5).max(500)}).strict();
+const paise=z.number().int().min(100).max(100_000_00).refine(v=>v%100===0,'Use whole rupees');
+const tierInput=z.object({monthly:paise,annual:paise,customDomain:z.boolean(),report:z.boolean(),qr:z.boolean(),alerts:z.boolean(),offers:z.boolean(),openStatus:z.boolean()}).strict();
+const plansInput=z.object({revision:z.number().int().nonnegative(),tiers:z.object({starter:tierInput,pro:tierInput,premium:tierInput}).strict(),reason:z.string().trim().min(5).max(500)}).strict();
+const domainInput=z.object({host:z.string().max(253),action:z.enum(['activate','remove']),reason:z.string().trim().min(5).max(500)}).strict();
 const limit=20;
 const idOf=(req:Request)=>{const id=String(req.params.id);if(!/^[0-9a-f]{24}$/i.test(id))throw fail(404,'Record not found.');return new mongoose.Types.ObjectId(id)};
 const event=(res:Response,action:string,reason:string,before:string,after:string)=>({actor:res.locals.user._id,actorName:res.locals.user.name,action,reason,before,after,at:new Date()});
 const asUser=(u:any)=>({id:String(u._id),name:u.name,email:u.email,role:u.role??'owner',disabled:!!u.disabledAt,disableReason:u.disableReason??'',revision:u.revision??0,createdAt:u.createdAt});
-const asStore=(s:any)=>({id:String(s._id),ownerId:String(s.owner),ownerName:s.ownerInfo?.[0]?.name??'Unknown',ownerEmail:s.ownerInfo?.[0]?.email??'',slug:s.slug,name:s.profile?.name??'',state:effectiveStoreState(s.moderation,!!s.hasPublished),published:!!s.hasPublished,moderation:s.moderation??'active',moderationReason:s.moderationReason??'',review:s.review??'pending',reviewReason:s.reviewReason??'',stockCount:s.stockCount??0,stockUpdatedAt:s.stockUpdatedAt,publishedAt:s.publishedAt,version:s.version??0,createdAt:s.createdAt});
+const asStore=(s:any)=>({id:String(s._id),ownerId:String(s.owner),ownerName:s.ownerInfo?.[0]?.name??'Unknown',ownerEmail:s.ownerInfo?.[0]?.email??'',slug:s.slug,customDomain:s.customDomain?.host?{host:s.customDomain.host,status:s.customDomain.status}:null,name:s.profile?.name??'',state:effectiveStoreState(s.moderation,!!s.hasPublished),published:!!s.hasPublished,moderation:s.moderation??'active',moderationReason:s.moderationReason??'',review:s.review??'pending',reviewReason:s.reviewReason??'',stockCount:s.stockCount??0,stockUpdatedAt:s.stockUpdatedAt,publishedAt:s.publishedAt,version:s.version??0,createdAt:s.createdAt});
 export function requireAdmin(_req:Request,res:Response,next:NextFunction){if(!isAdmin(res.locals.user?.role))throw fail(403,'Super-admin access required.');next()}
 export function requireOwner(_req:Request,res:Response,next:NextFunction){if(isAdmin(res.locals.user?.role))throw fail(403,'Use the super-admin workspace.');next()}
 const admin=Router();
+admin.use(adminGrowth);
 admin.get('/overview',async(_req,res)=>{
  const now=Date.now();
  const soon=new Date(now+7*86400000);
  const graceCutoff=new Date(now-billingGraceDays*86400000);
- const [owners,disabled,stores,published,suspended,pending,stale,paid,expiringSoon,inGrace,uncertainBilling]=await Promise.all([
- User.countDocuments({role:{$ne:'superadmin'}}),User.countDocuments({role:{$ne:'superadmin'},disabledAt:{$ne:null}}),Store.countDocuments(),Store.countDocuments({published:{$ne:null},moderation:{$ne:'suspended'}}),Store.countDocuments({moderation:'suspended'}),Store.countDocuments({review:{$nin:['reviewed','needs_changes']}}),Store.countDocuments({published:{$ne:null},$or:[{'published.stockUpdatedAt':null},{'published.stockUpdatedAt':{$lt:new Date(now-7*86400000)}}]}),Billing.countDocuments({paidUntil:{$gt:new Date(now)}}),Billing.countDocuments({paidUntil:{$gt:new Date(now),$lte:soon}}),billingGraceDays>0?Billing.countDocuments({paidUntil:{$lte:new Date(now),$gt:graceCutoff}}):Promise.resolve(0),Billing.countDocuments({status:{$in:['creating','uncertain']}})]);
- res.json({owners,disabled,stores,published,suspended,pending,stale,paid,expiringSoon,inGrace,uncertainBilling});
+ const [owners,disabled,stores,published,suspended,pending,stale,paid,expiringSoon,inGrace,uncertainBilling,callbacks]=await Promise.all([
+ User.countDocuments({role:{$ne:'superadmin'}}),User.countDocuments({role:{$ne:'superadmin'},disabledAt:{$ne:null}}),Store.countDocuments(),Store.countDocuments({published:{$ne:null},moderation:{$ne:'suspended'}}),Store.countDocuments({moderation:'suspended'}),Store.countDocuments({review:{$nin:['reviewed','needs_changes']}}),Store.countDocuments({published:{$ne:null},$or:[{'published.stockUpdatedAt':null},{'published.stockUpdatedAt':{$lt:new Date(now-7*86400000)}}]}),Billing.countDocuments({paidUntil:{$gt:new Date(now)}}),Billing.countDocuments({paidUntil:{$gt:new Date(now),$lte:soon}}),billingGraceDays>0?Billing.countDocuments({paidUntil:{$lte:new Date(now),$gt:graceCutoff}}):Promise.resolve(0),Billing.countDocuments({status:{$in:['creating','uncertain']}}),Callback.countDocuments({status:'new'})]);
+ res.json({owners,disabled,stores,published,suspended,pending,stale,paid,expiringSoon,inGrace,uncertainBilling,callbacks});
 });
 admin.get('/stores',async(req,res)=>{
- const {page,q,status}=pagination.extend({status:z.enum(['all','published','draft','suspended','pending','reviewed','needs_changes']).default('all')}).parse(req.query);
- const match:Record<string,unknown>={};if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{slug:regex},{'profile.name':regex},{'profile.licenseNumber':regex}]}
+ const {page,q,status}=pagination.extend({status:z.enum(['all','published','draft','suspended','pending','reviewed','needs_changes','domain_requests']).default('all')}).parse(req.query);
+ const match:Record<string,unknown>={};if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{slug:regex},{'customDomain.host':regex},{'profile.name':regex},{'profile.licenseNumber':regex}]}
  if(status==='published'){match.published={$ne:null};match.moderation={$ne:'suspended'}}
  if(status==='draft'){match.published=null;match.moderation={$ne:'suspended'}}
  if(status==='suspended')match.moderation='suspended';
+ if(status==='domain_requests')match['customDomain.status']='verified';
  if(status==='pending')match.review={$nin:['reviewed','needs_changes']};
  if(status==='reviewed'||status==='needs_changes')match.review=status;
- const [total,rows]=await Promise.all([Store.countDocuments(match),Store.aggregate([{$match:match},{$sort:{createdAt:-1,_id:-1}},{$skip:(page-1)*limit},{$limit:limit},{$project:{owner:1,slug:1,'profile.name':1,moderation:1,moderationReason:1,review:1,reviewReason:1,stockUpdatedAt:1,publishedAt:1,version:1,createdAt:1,hasPublished:{$ne:[{$ifNull:['$published',null]},null]},stockCount:{$size:{$ifNull:['$stock',[]]}}}},{$lookup:{from:User.collection.name,localField:'owner',foreignField:'_id',as:'ownerInfo',pipeline:[{$project:{name:1,email:1}}]}}])]);
+ const [total,rows]=await Promise.all([Store.countDocuments(match),Store.aggregate([{$match:match},{$sort:{createdAt:-1,_id:-1}},{$skip:(page-1)*limit},{$limit:limit},{$project:{owner:1,slug:1,'customDomain.host':1,'customDomain.status':1,'profile.name':1,moderation:1,moderationReason:1,review:1,reviewReason:1,stockUpdatedAt:1,publishedAt:1,version:1,createdAt:1,hasPublished:{$ne:[{$ifNull:['$published',null]},null]},stockCount:{$size:{$ifNull:['$stock',[]]}}}},{$lookup:{from:User.collection.name,localField:'owner',foreignField:'_id',as:'ownerInfo',pipeline:[{$project:{name:1,email:1}}]}}])]);
  res.json({items:rows.map(asStore),total,page,limit});
 });
 admin.get('/stores/:id',async(req,res)=>{
  const s=await Store.findById(idOf(req)).lean();if(!s)throw fail(404,'Store not found.');
  const owner=await User.findById(s.owner).select('name email role disabledAt revision createdAt').lean();
- const b=await Billing.findOne({storeId:s._id}).select('status plan paidUntil -_id').lean();
- res.json({ ...asStore({...s,hasPublished:!!s.published,stockCount:s.stock.length,ownerInfo:owner?[owner]:[]}),profile:{...s.profile,photo:s.profile?.photoConsent?s.profile.photo:''},owner:owner?asUser(owner):null,billing:b,stock:s.stock.slice(0,2000).map((r:any)=>({medicine:r.medicine,manufacturer:r.manufacturer,generic:r.generic,quantity:r.quantity})),publishedStockUpdatedAt:s.published?.stockUpdatedAt??null});
+ const b=await Billing.findOne({storeId:s._id}).select('status tier plan paidUntil -_id').lean();
+ res.json({ ...asStore({...s,hasPublished:!!s.published,stockCount:s.stock.length,ownerInfo:owner?[owner]:[]}),automaticDomains,profile:{...s.profile,photo:s.profile?.photoConsent?s.profile.photo:''},owner:owner?asUser(owner):null,billing:b,stock:s.stock.slice(0,2000).map((r:any)=>({medicine:r.medicine,manufacturer:r.manufacturer,generic:r.generic,quantity:r.quantity})),publishedStockUpdatedAt:s.published?.stockUpdatedAt??null});
 });
 admin.post('/stores/:id/moderation',async(req,res)=>{
  const {version,action,reason}=moderationInput.parse(req.body),id=idOf(req);
@@ -54,6 +63,29 @@ admin.post('/stores/:id/moderation',async(req,res)=>{
  // Atomic moderation and audit: owners cannot race a publication over this version change.
  const result=await Store.updateOne({_id:id,...revisionFilter('version',version)},{$set:{[field]:after,[safety?'moderationReason':'reviewReason']:reason},$inc:{version:1},$push:{adminEvents:{$each:[event(res,action,reason,before,after)],$slice:-500}}});
  if(!result.modifiedCount)throw fail(409,'Store changed. Refresh before continuing.');res.json({ok:true});
+});
+admin.get('/callbacks',async(req,res)=>{
+ const {page,q,status}=pagination.extend({status:z.enum(['all','new','contacted']).default('all')}).parse(req.query);
+ const match:Record<string,unknown>={};if(status!=='all')match.status=status;if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{name:regex},{phone:regex}]}
+ const [total,rows]=await Promise.all([Callback.countDocuments(match),Callback.find(match).sort({requestedAt:-1,_id:-1}).skip((page-1)*limit).limit(limit).lean()]);
+ res.json({items:rows.map(c=>({id:String(c._id),name:c.name,phone:c.phone,status:c.status,requestedAt:c.requestedAt,handledBy:c.handledBy,handledAt:c.handledAt})),total,page,limit});
+});
+admin.post('/callbacks/:id/contacted',async(req,res)=>{
+ const r=await Callback.updateOne({_id:idOf(req),status:'new'},{$set:{status:'contacted',handledBy:res.locals.user.name,handledAt:new Date()}});
+ if(!r.modifiedCount)throw fail(409,'This request was already handled. Refresh the list.');res.json({ok:true});
+});
+admin.get('/plans',async(_req,res)=>{res.json(await getPlanSettings())});
+admin.put('/plans',async(req,res)=>{const {revision,tiers,reason}=plansInput.parse(req.body);res.json(await savePlanSettings(revision,tiers,reason,res.locals.user))});
+admin.post('/stores/:id/domain',async(req,res)=>{
+ const {host,action,reason}=domainInput.parse(req.body),id=idOf(req);
+ const s=await Store.findById(id).select('customDomain').lean(),d=s?.customDomain as any;
+ if(!d?.host||d.host!==host)throw fail(409,'The domain changed. Refresh before continuing.');
+ const note=event(res,action==='activate'?'domain_activated':'domain_removed',reason,`${d.host} (${d.status})`,action==='activate'?`${d.host} (active)`:'none');
+ const $push={adminEvents:{$each:[note],$slice:-500}};
+ if(action==='remove'){await detachDomain(id,d,{$push});res.json({ok:true});return}
+ if(d.status!=='verified')throw fail(409,'Only a domain with confirmed ownership can be activated.');
+ const r=await Store.updateOne({_id:id,'customDomain.host':host,'customDomain.status':'verified'},{$set:{'customDomain.status':'active','customDomain.message':''},$push});
+ if(!r.modifiedCount)throw fail(409,'The domain changed. Refresh before continuing.');res.json({ok:true});
 });
 admin.get('/owners',async(req,res)=>{
  const {page,q,status}=pagination.extend({status:z.enum(['all','active','disabled']).default('all')}).parse(req.query);
@@ -82,13 +114,13 @@ admin.get('/billing',async(req,res)=>{
  }
  const now=new Date(),graceCutoff=new Date(Date.now()-billingGraceDays*86400000);
  const match:Record<string,unknown>={};
- if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{providerId:regex},{plan:regex},{status:regex}]}
+ if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{providerId:regex},{tier:regex},{plan:regex},{status:regex}]}
  if(status==='active')match.paidUntil={$gt:now};
  if(status==='grace')match.paidUntil=billingGraceDays>0?{$lte:now,$gt:graceCutoff}:{$in:[]};
  if(status==='expired')match.paidUntil={$lte:graceCutoff};
  if(status==='uncertain')match.status={$in:['creating','uncertain']};
  const [total,rows]=await Promise.all([Billing.countDocuments(match),Billing.aggregate([{$match:match},{$sort:{updatedAt:-1,_id:-1}},{$skip:(page-1)*limit},{$limit:limit},{$lookup:{from:Store.collection.name,localField:'storeId',foreignField:'_id',as:'store',pipeline:[{$project:{slug:1,'profile.name':1}}]}},{$lookup:{from:User.collection.name,localField:'owner',foreignField:'_id',as:'ownerInfo',pipeline:[{$project:{name:1,email:1}}]}}])]);
- res.json({items:rows.map((b:any)=>({id:String(b._id),storeId:String(b.storeId),storeName:b.store?.[0]?.profile?.name??'Unknown',storeSlug:b.store?.[0]?.slug??'',ownerName:b.ownerInfo?.[0]?.name??'Unknown',ownerEmail:b.ownerInfo?.[0]?.email??'',plan:b.plan,pendingPlan:b.pendingPlan??null,status:b.status,providerId:b.providerId??null,attempt:b.attempt,paidUntil:b.paidUntil??null,paidCount:b.paidCount??0,cancelRequested:!!b.cancelRequested,accessState:subscriptionAccess(b.paidUntil,billingGraceDays).state,updatedAt:b.updatedAt})),total,page,limit});
+ res.json({items:rows.map((b:any)=>({id:String(b._id),storeId:String(b.storeId),storeName:b.store?.[0]?.profile?.name??'Unknown',storeSlug:b.store?.[0]?.slug??'',ownerName:b.ownerInfo?.[0]?.name??'Unknown',ownerEmail:b.ownerInfo?.[0]?.email??'',tier:b.tier??null,amount:b.amount??null,pendingTier:b.pendingTier??null,plan:b.plan,pendingPlan:b.pendingPlan??null,status:b.status,providerId:b.providerId??null,attempt:b.attempt,paidUntil:b.paidUntil??null,paidCount:b.paidCount??0,cancelRequested:!!b.cancelRequested,accessState:subscriptionAccess(b.paidUntil,billingGraceDays).state,updatedAt:b.updatedAt})),total,page,limit});
 });
 admin.post('/billing/:storeId/reconcile',async(req,res)=>{
  const storeId=String(req.params.storeId);
@@ -105,7 +137,7 @@ admin.post('/billing/:storeId/reconcile',async(req,res)=>{
 admin.get('/audit',async(req,res)=>{
  const {page,q}=pagination.parse(req.query);const match=q?{action:new RegExp(escapeRegex(q),'i')}:{};
  const pipeline=(kind:string,name:string)=>[{$unwind:'$adminEvents'},{$project:{entityKind:{$literal:kind},entityId:'$_id',entityName:name,action:'$adminEvents.action',reason:'$adminEvents.reason',actorName:'$adminEvents.actorName',before:'$adminEvents.before',after:'$adminEvents.after',at:'$adminEvents.at',eventId:'$adminEvents._id',_id:0}}];
- const rows=await Store.aggregate([...pipeline('store','$profile.name'),{$unionWith:{coll:User.collection.name,pipeline:pipeline('owner','$name')}},{$match:match},{$sort:{at:-1,eventId:-1}},{$facet:{items:[{$skip:(page-1)*limit},{$limit:limit}],count:[{$count:'total'}]}}] as any[]);
+ const rows=await Store.aggregate([...pipeline('store','$profile.name'),{$unionWith:{coll:User.collection.name,pipeline:pipeline('owner','$name')}},{$unionWith:{coll:PlanSettings.collection.name,pipeline:pipeline('settings','$name')}},{$match:match},{$sort:{at:-1,eventId:-1}},{$facet:{items:[{$skip:(page-1)*limit},{$limit:limit}],count:[{$count:'total'}]}}] as any[]);
  res.json({items:rows[0]?.items??[],total:rows[0]?.count?.[0]?.total??0,page,limit});
 });
 export default admin;

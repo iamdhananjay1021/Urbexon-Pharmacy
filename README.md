@@ -48,15 +48,15 @@ For local wildcard testing after build, map pharmacy.urbexon.test and balajimedi
 
 ## Recurring subscriptions (Razorpay)
 
-This version adds a Subscription tab with plan choice, secure Razorpay-hosted authorisation, refresh, cancellation and verified activity history. Each store has a separate recurring subscription. Proposed, configurable prices: INR 999 monthly (12 billing cycles) and INR 7,999 yearly (3 billing cycles). Review pricing, taxes, invoicing and cancellation/refund terms before launch. User consent to recurring terms is requested before authorisation; card/UPI input belongs exclusively to the provider checkout. This payment system does not sell medicines.
+This version adds a Subscription tab with plan choice, secure Razorpay-hosted authorisation, refresh, cancellation and verified activity history. Each store has a separate recurring subscription. Starter, Pro and Premium each have a monthly (12 cycles) and yearly (3 cycles) price, edited in the admin panel under Plans. Existing subscribers keep the price they agreed to. Review pricing, taxes, invoicing and cancellation/refund terms before launch. User consent to recurring terms is requested before authorisation; card/UPI input belongs exclusively to the provider checkout. This payment system does not sell medicines.
 
 **Test mode setup:**
-1. Activate the Razorpay Subscriptions product for your business account. Create test-mode monthly and yearly plans (interval = 1, currency INR, amount = 99900 and 799900 paise or your chosen pricing). Copy the two plan IDs into server/.env. If you adjust price, adjust the server BILLING_*_PAISE and provider plan together. The server reads the provider plan and refuses mismatches.
-2. Inside server/.env set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_MONTHLY_PLAN_ID, RAZORPAY_ANNUAL_PLAN_ID, RAZORPAY_WEBHOOK_SECRET and BILLING_ENABLED=true. Keep BILLING_REQUIRED=false while testing. Never put secret keys in client code, git, browser forms or chat. Install any webhook tunnel yourself using a trusted provider or use a dedicated HTTPS staging host; local localhost is not reachable by Razorpay.
+1. Activate the Razorpay Subscriptions product for your business account. The server creates the matching Razorpay plan the first time a price is sold, so no plan IDs are needed.
+2. Inside server/.env set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET and BILLING_ENABLED=true. Keep BILLING_REQUIRED=false while testing. Never put secret keys in client code, git, browser forms or chat. Install any webhook tunnel yourself using a trusted provider or use a dedicated HTTPS staging host; local localhost is not reachable by Razorpay.
 3. Register a Razorpay webhook to https://pharmacy.urbexon.in/api/billing/webhook (or actual HTTPS staging admin host). Use the same webhook signing secret; choose the subscription events (authenticated, activated, charged, pending, halted, paused/resumed, cancelled, completed, updated, expired where available). Webhook HMAC is verified against the original raw body, and provider subscription state is fetched server-to-server. Event IDs are deduplicated; revision-based writes prevent out-of-order stale overwrites. Processing calls provider within the request and may exceed a gateway response deadline; retries are safe. Production scale should add a durable asynchronous event queue.
 4. Create a separate test pharmacy, choose a plan, open hosted authorisation link. Use official Razorpay test instruments only. Finish the test checkout and refresh status. Check authorization alone does not mark the term paid, a successful actual subscription charge grants access, failures never extend access, repeat events are idempotent, cancellation stops future renewal, and old payment links do not produce duplicate subscriptions.
 5. Ensure an unknown creation result is held for operator reconciliation (no automatic duplicate retry). Compare provider Dashboard subscription notes with Billing.attempt and storeId, then run npm run billing:reconcile -w server -- sub_ID ATTEMPT_UUID after finding the correct provider subscription. If no provider subscription exists, require documented manual review before clearing an uncertain record; never clear it blindly. Reconcile customer cancellation and failed payments via provider Dashboard and Refresh status.
-6. Complete a full test and security review, then switch to live-mode keys and live-mode plan IDs and webhook secret. Production guard rejects test keys except explicit isolated-staging override. Enable BILLING_REQUIRED=true only after plans, terms and checkout are verified. Never run live charges for testing.
+6. Complete a full test and security review, then switch to live-mode keys and webhook secret. Production guard rejects test keys except explicit isolated-staging override. Enable BILLING_REQUIRED=true only after plans, terms and checkout are verified. Never run live charges for testing.
 
 Billing policy in this MVP: a paid term is required for first publication or relaunch when billing enforcement is enabled. For already-published websites, legally important disclosure is kept visible and editable during payment interruptions. The owner can unpublish voluntarily. Automatic expiry suspension is deliberately not enabled; implement an approved grace period, notices and regulatory review before turning this into a hard subscription cutoff. No automatic refund, tax invoice generation or plan upgrade is implemented. Razorpay dashboard remains available to the merchant for invoice and payment reconciliation. Basic role-restricted super-admin monitoring is included; advanced payment/refund administration remains outside scope.
 
@@ -64,6 +64,17 @@ Official provider references:
 - https://razorpay.com/docs/payments/subscriptions/
 - https://razorpay.com/docs/webhooks/subscriptions/
 - https://razorpay.com/docs/payments/subscriptions/test/
+
+## Plans and custom domains
+
+Each plan includes its own website design and every design below it. Plan limits apply only when BILLING_REQUIRED=true; until then every design and custom domains are open to all stores. A site that is already live can always update its stock and licence details.
+
+Owners connect a domain under Custom domain: they add a TXT record that proves ownership plus an A or CNAME record, then select Check records. The website opens on the domain once both are found.
+
+- Automatic: set VERCEL_TOKEN, VERCEL_PROJECT_ID and VERCEL_TEAM_ID (if the project is in a team) on the server. The token can manage the Vercel account, so keep it only in server environment settings.
+- Manual: without them, confirmed domains appear in the admin panel under Pharmacies with the domain_requests filter. Add the domain to the Vercel project, check it opens over HTTPS, then activate it.
+
+Custom domains need the frontend on Vercel. A domain stays connected after a downgrade until the owner or an administrator removes it.
 
 ## Super-admin panel (v0.3)
 

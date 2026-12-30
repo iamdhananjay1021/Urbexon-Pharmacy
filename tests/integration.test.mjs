@@ -19,7 +19,7 @@ test('registered owner, tenant isolation, draft/publish, conflicts, public field
  assert.equal((await req('/stores/'+id+'/billing','GET',undefined,other)).status,404);
  assert.equal((await req('/stores/'+id+'/billing/history','GET',undefined,other)).status,404);
  const bill=await req('/stores/'+id+'/billing');assert.equal(bill.status,200);assert.equal(bill.data.billing,null);
- if(!bill.data.config.enabled){assert.equal((await req('/stores/'+id+'/billing/create','POST',{plan:'monthly'})).status,503)}
+ if(!bill.data.config.enabled){assert.equal((await req('/stores/'+id+'/billing/create','POST',{tier:'starter',plan:'monthly',amount:49900})).status,503)}
 
  assert.equal((await req('/stores','POST',profile,other)).status,409);
  assert.equal((await req('/stores/'+id+'/profile','PUT',{profile,version:0},other)).status,404);
