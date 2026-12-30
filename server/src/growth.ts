@@ -2,13 +2,13 @@ import {Router,type Request,type Response} from 'express';
 import mongoose from 'mongoose';
 import {z} from 'zod';
 import {Store,Visit,StockAlert} from './models.js';
-import {customDomainAllowed,planTier} from './billing.js';
+import {billingRequired,customDomainAllowed,grantOf,planTier} from './billing.js';
 import {addDomain,domainView,verifyDomain} from './custom-domain.js';
 import {getPlanSettings} from './plans.js';
 import {normalizePhone} from './phone.js';
 import {escapeRegex} from './admin-core.js';
 import {counterFor,emptyExtras,eventTypes,extrasSchema,istDay,lastDays} from './features-core.js';
-import {effectiveFeatures,featureIds,featureNames,noFeatures,type FeatureFlags} from './plans-core.js';
+import {effectiveFeatures,featureIds,featureNames,noFeatures,tierIds,tierNames,type FeatureFlags} from './plans-core.js';
 
 const fail=(status:number,message:string)=>Object.assign(new Error(message),{status});
 const reportDays=30,openAlertCap=500;
@@ -103,7 +103,7 @@ export async function deleteAlert(req:Request,res:Response){
 export const adminGrowth=Router();
 const reason=z.string().trim().min(5).max(500);
 const note=(res:Response,action:string,why:string,before:string,after:string)=>({adminEvents:{$each:[{actor:res.locals.user._id,actorName:res.locals.user.name,action,reason:why,before,after,at:new Date()}],$slice:-500}});
-const adminStore=async(req:Request)=>{const s=await Store.findById(idParam(req.params.id)).select('slug profile.name profile.template published stock features extras customDomain').lean();if(!s)throw fail(404,'Store not found.');return s as any};
+const adminStore=async(req:Request)=>{const s=await Store.findById(idParam(req.params.id)).select('slug profile.name profile.template published stock features extras grant customDomain').lean();if(!s)throw fail(404,'Store not found.');return s as any};
 adminGrowth.get('/growth',async(req,res)=>{
  const {page,q}=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),q:z.string().trim().max(100).default('')}).parse(req.query);
  const limit=20,match:Record<string,unknown>={};
@@ -119,7 +119,7 @@ adminGrowth.get('/growth',async(req,res)=>{
 });
 adminGrowth.get('/stores/:id/growth',async(req,res)=>{
  const s=await adminStore(req);
- res.json({id:String(s._id),name:s.profile?.name??'',slug:s.slug,features:{...await storeFeatures(s),customDomain:(await customDomainAllowed(s._id)).allowed},domain:(await domainView(s._id)).domain,override:s.features??{},extras:extrasOf(s),report:await report(s),alerts:await alertsOf(s._id)});
+ res.json({id:String(s._id),name:s.profile?.name??'',slug:s.slug,features:{...await storeFeatures(s),customDomain:(await customDomainAllowed(s._id)).allowed},domain:(await domainView(s._id)).domain,grant:grantOf(s.grant),billingRequired,override:s.features??{},extras:extrasOf(s),report:await report(s),alerts:await alertsOf(s._id)});
 });
 const featureInput=z.object({feature:z.enum([...featureIds,'customDomain']),value:z.boolean().nullable(),reason}).strict();
 adminGrowth.put('/stores/:id/features',async(req,res)=>{
@@ -129,6 +129,23 @@ adminGrowth.put('/stores/:id/features',async(req,res)=>{
  if(before===after)throw fail(409,'This setting is already applied.');
  const change=value===null?{$unset:{['features.'+feature]:1}}:{$set:{['features.'+feature]:value}};
  await Store.updateOne({_id:s._id},{...change,$push:note(res,'feature_'+feature,why,before,after)});
+ res.json({ok:true});
+});
+// A free plan for trials, cash payments and clients taken on before billing. It never touches Razorpay.
+const grantInput=z.object({tier:z.enum(tierIds).nullable(),until:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),reason}).strict();
+adminGrowth.put('/stores/:id/grant',async(req,res)=>{
+ const {tier,until,reason:why}=grantInput.parse(req.body),s=await adminStore(req),old=grantOf(s.grant);
+ const brief=(g:{tier:keyof typeof tierNames;until:Date}|null)=>g?tierNames[g.tier]+' till '+istDay(g.until):'none';
+ if(!tier){
+  if(!old)throw fail(409,'This pharmacy has no free plan.');
+  await Store.updateOne({_id:s._id},{$unset:{grant:1},$push:note(res,'plan_grant_removed',why,brief(old),'none')});
+  res.json({ok:true});return;
+ }
+ const end=new Date(until+'T23:59:59.999+05:30');
+ if(!until||!Number.isFinite(end.getTime())||istDay(end)!==until)throw fail(422,'Choose a valid end date.');
+ if(end.getTime()<Date.now())throw fail(422,'The end date cannot be in the past.');
+ if(end.getTime()>Date.now()+5*366*86400000)throw fail(422,'A free plan can run for at most 5 years.');
+ await Store.updateOne({_id:s._id},{$set:{grant:{tier,until:end}},$push:note(res,'plan_granted',why,brief(old),brief({tier,until:end}))});
  res.json({ok:true});
 });
 // Ownership proof by DNS still applies: an administrator cannot hand a domain to the wrong pharmacy.

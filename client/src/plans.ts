@@ -3,7 +3,7 @@ import {runtime,type Tier,type TierId} from './types';
 const fallback:Tier[]=[
  {id:'starter',name:'Starter',monthly:49900,annual:399900,customDomain:false,qr:true},
  {id:'pro',name:'Pro',monthly:99900,annual:799900,customDomain:false,qr:true},
- {id:'premium',name:'Premium',monthly:199900,annual:1599900,customDomain:true,report:true,qr:true,alerts:true,offers:true,openStatus:true}
+ {id:'premium',name:'Premium',monthly:199900,annual:1499900,customDomain:true,report:true,qr:true,alerts:true,offers:true,openStatus:true}
 ];
 export const currentTiers=()=>runtime.billing?.tiers?.length?runtime.billing.tiers:fallback;
 export const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2}).format(paise/100);

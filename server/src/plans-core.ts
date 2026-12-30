@@ -20,7 +20,7 @@ export const tierNames:Record<TierId,string>={starter:'Starter',pro:'Pro',premiu
 export const defaultTiers:TierSettings={
  starter:{monthly:49900,annual:399900,customDomain:false,report:false,qr:true,alerts:false,offers:false,openStatus:false},
  pro:{monthly:99900,annual:799900,customDomain:false,report:false,qr:true,alerts:false,offers:false,openStatus:false},
- premium:{monthly:199900,annual:1599900,customDomain:true,report:true,qr:true,alerts:true,offers:true,openStatus:true}
+ premium:{monthly:199900,annual:1499900,customDomain:true,report:true,qr:true,alerts:true,offers:true,openStatus:true}
 };
 export const isTier=(v:unknown):v is TierId=>tierIds.includes(v as TierId);
 /** A higher plan includes every design below it. */

@@ -1,4 +1,5 @@
-import {useEffect,useRef,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import QRCode from 'qrcode';
 import {ArrowUp,BriefcaseMedical,Clock,Droplets,GlassWater,HeartPulse,Home,LayoutGrid,Mail,MapPin,MessageCircle,Phone,Pill,ShieldCheck,Stethoscope,Sun,Tablets,X} from 'lucide-react';
 
 export type Lang='en'|'hi';
@@ -92,7 +93,18 @@ export function StoreMenu({open,onClose,links,p,phoneTel,wa,lang='en',onLang}:{o
  );
 }
 
-export function StoreFooter({p,links,phoneTel,wa,maps,onLegal,lang='en',credit,id}:{p:StoreInfo;links:{id:string;label:string}[];phoneTel:string;wa:string;maps:string;onLegal:(kind:'privacy'|'terms')=>void;lang?:Lang;credit?:ReactNode;id?:string}){
+/** Lets a visitor move this website to another phone, or save the code for sharing. */
+function FooterQr({name,hi}:{name:string;hi:boolean}){
+ const [src,setSrc]=useState('');
+ useEffect(()=>{let on=true;QRCode.toDataURL(window.location.origin+window.location.pathname+'?src=qr',{width:360,margin:2,errorCorrectionLevel:'M'}).then(x=>{if(on)setSrc(x)}).catch(()=>{});return()=>{on=false}},[]);
+ if(!src)return null;
+ return <div className="sf-foot-qr">
+  <img src={src} width={112} height={112} alt={'QR code for the '+name+' website'}/>
+  <div><strong>{hi?'स्कैन करके फ़ोन पर खोलें':'Scan to open on your phone'}</strong><a href={src} download="website-qr.png">{hi?'QR डाउनलोड करें':'Download QR'}</a></div>
+ </div>;
+}
+
+export function StoreFooter({p,links,phoneTel,wa,maps,onLegal,lang='en',credit,id,qr}:{qr?:boolean;p:StoreInfo;links:{id:string;label:string}[];phoneTel:string;wa:string;maps:string;onLegal:(kind:'privacy'|'terms')=>void;lang?:Lang;credit?:ReactNode;id?:string}){
  const hi=lang==='hi';
  return (
   <footer className="sf-footer" id={id}>
@@ -105,6 +117,7 @@ export function StoreFooter({p,links,phoneTel,wa,maps,onLegal,lang='en',credit,i
       {wa&&<a href={wa} target="_blank" rel="noopener noreferrer"><MessageCircle size={16}/>{hi?'व्हाट्सएप':'WhatsApp'}</a>}
       {maps&&<a href={maps} target="_blank" rel="noopener noreferrer"><MapPin size={16}/>{hi?'रास्ता':'Directions'}</a>}
      </div>
+     {qr&&<FooterQr name={p.name} hi={hi}/>}
     </div>
     <div className="sf-foot-col">
      <h4>{hi?'देखें':'Explore'}</h4>

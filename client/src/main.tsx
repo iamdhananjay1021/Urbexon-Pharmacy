@@ -11,9 +11,12 @@ import GrowthPanel,{type Features} from './GrowthPanel';
 import AdminPanel from './AdminPanel';
 import PublicStorefront from './PublicStorefront';
 import LandingPage from './LandingPage';
+import LegalPages,{legalPage} from './LegalPages';
+import Logo from './Logo';
+import GoogleButton from './GoogleButton';
 import './style.css';
 
-const Brand=()=> <div className="brand"><div className="brand-icon"><Plus size={20} strokeWidth={2.8}/></div><div><strong>Urbe<span>xon</span></strong><small>Pharmacy</small></div></div>;
+const Brand=()=> <div className="brand"><Logo/></div>;
 function ErrorBox({error}:{error:string}){return error?<div className="notice error" role="alert"><AlertCircle size={18}/><span>{error}</span></div>:null}
 function Field({label,children,hint}:{label:string;children:ReactNode;hint?:string}){return <label className="field"><span>{label}</span>{children}{hint&&<small>{hint}</small>}</label>}
 function Btn({children,kind='primary',...props}:React.ButtonHTMLAttributes<HTMLButtonElement>&{kind?:string}){return <button className={'btn '+kind} {...props}>{children}</button>}
@@ -43,11 +46,12 @@ function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initial
    <div className="ax-left">
     <div className="ax-top">
      {(mode==='forgot'||onBack)&&<button type="button" className="ax-back" onClick={()=>{if(mode==='forgot'){setMode('login');setError('');setNotice('');setDevUrl('')}else onBack?.()}}><ArrowLeft size={16}/> Back</button>}
-     {onBack?<button type="button" className="ax-home" onClick={onBack} aria-label="Back to home"><span className="ax-cross">+</span><span className="ax-word">Urbe<b>xon</b></span></button>:<div className="ax-home static"><span className="ax-cross">+</span><span className="ax-word">Urbe<b>xon</b></span></div>}
+     {onBack?<button type="button" className="ax-home" onClick={onBack} aria-label="Back to home"><Logo/></button>:<div className="ax-home static"><Logo/></div>}
     </div>
     <div className="ax-form-wrap">
      <h1>{mode==='signup'?'Create account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Login'}</h1>
      <p className="ax-sub">{mode==='signup'?'Join the Urbexon Pharmacy Platform':mode==='forgot'?'Enter your email to get a reset link':mode==='reset'?'Set a strong password (12+ characters)':'Welcome to Urbexon Pharmacy Platform'}</p>
+     {(mode==='login'||mode==='signup')&&<GoogleButton signup={signup} onUser={onUser} onError={setError}/>}
      <form onSubmit={submit} className="ax-form">
       <ErrorBox error={error}/>
       {notice&&<div className="notice success" role="status"><Check size={17}/><span>{notice}</span></div>}
@@ -57,6 +61,7 @@ function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initial
       {mode!=='forgot'&&<div className="ax-input"><Lock size={16}/><input name="password" type={showPw?'text':'password'} required minLength={signup||mode==='reset'?12:1} maxLength={128} placeholder={signup||mode==='reset'?'Password (12+ characters)':'Password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/><button type="button" className="ax-eye" aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)}>{showPw?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>}
       {mode==='login'&&<div className="ax-forgot-row"><button type="button" className="ax-link" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot?</button></div>}
       <button className="ax-btn" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Create account':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Login'}</button>
+     {signup&&<p className="lg-note">By creating an account you agree to the <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy policy</a>.</p>}
      </form>
      <p className="ax-switch">
       {mode==='signup'?'Already have an account?':'New to Urbexon?'} <button type="button" className="ax-link" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('');setNotice('');setDevUrl('')}}>{mode==='login'?'Create account':'Login'}</button>
@@ -177,10 +182,12 @@ function App(){
  const isAuthPath=/^\/(login|signin|signup|admin)\/?$/.test(window.location.pathname);
  const [authView,setAuthView]=useState<'landing'|'login'|'signup'>(hasReset||isAuthPath?(window.location.pathname.includes('signup')?'signup':'login'):'landing');
  const publicMatch=window.location.pathname.match(/^\/p\/([^/]+)\/?$/);
- useEffect(()=>{if(publicMatch||runtime.tenantSlug||runtime.unknownHost)return;api<User>('/auth/me').then(setUser).catch(e=>{if(!(e instanceof ApiError&&e.status===401))setError(fmtErr(e))}).finally(()=>setLoading(false))},[]);
+ const legal=legalPage(window.location.pathname);
+ useEffect(()=>{if(publicMatch||legal||runtime.tenantSlug||runtime.unknownHost)return;api<User>('/auth/me').then(setUser).catch(e=>{if(!(e instanceof ApiError&&e.status===401))setError(fmtErr(e))}).finally(()=>setLoading(false))},[]);
  if(runtime.unknownHost)return <div className="public-error"><Brand/><h1>This domain is not connected yet</h1><p>If you own it, finish the steps under Custom domain in your Urbexon dashboard.</p><a className="btn primary" href={runtime.adminOrigin}>Go to Urbexon Pharmacy</a></div>;
  if(runtime.tenantSlug)return <PublicStorefront slug={runtime.tenantSlug}/>;
  if(publicMatch)return <PublicStorefront slug={publicMatch[1]}/>;
+ if(legal)return <LegalPages page={legal}/>;
  if(loading)return <div className="loading">Loading Urbexon…</div>;
  return <>{error&&<div className="global-error"><ErrorBox error={error}/><Btn onClick={()=>window.location.reload()}>Retry</Btn></div>}{user?(user.role==='superadmin'?<AdminPanel user={user} onLogout={()=>{setUser(null);setAuthView('landing')}}/>:<Dashboard user={user} onLogout={()=>{setUser(null);setAuthView('landing')}}/>):authView==='landing'?<LandingPage onLogin={()=>setAuthView('login')} onSignup={()=>setAuthView('signup')}/>:<Auth key={authView} initialMode={authView==='signup'?'signup':'login'} onBack={()=>{window.history.replaceState({},'','/');setAuthView('landing')}} onUser={u=>{setError('');setUser(u)}}/>}</>
 }

@@ -10,9 +10,11 @@ import path from 'node:path';
 import {User,Session,Store,Billing,BillingAudit,PasswordReset,GatewayPlan,Callback,Visit,StockAlert} from './models.js';
 import {checkDomain,getDomain,isPlatformHost,removeDomain,setDomain,slugForDomain} from './custom-domain.js';
 import {classifyHost,reservedSlugs,type HostRoute} from './domain.js';
-import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,refreshBilling,cancelBilling,changePlan,getBillingReceipt,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
+import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,refreshBilling,cancelBilling,changePlan,getInvoices,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
+import {saveBillingDetails} from './invoices.js';
 import {signupSchema,loginSchema,forgotPasswordSchema,resetPasswordSchema,storeSchema,stockSchema,versionSchema,publishIssues,slugSchema} from './validation.js';
 import {hashPassword,verifyPassword,token,digest} from './security.js';
+import {firebaseConfig,googleUser} from './google.js';
 import adminRouter,{requireAdmin,requireOwner} from './admin.js';
 import {requestCallback} from './callbacks.js';
 import {recordEvent,requestAlert,getGrowth,getFeatures,saveExtras,finishAlert,deleteAlert,storeFeatures,extrasOf} from './growth.js';
@@ -32,7 +34,7 @@ if(production&&!origin.startsWith('https://'))throw new Error('Production APP_OR
 const app=express();
 if(process.env.TRUST_PROXY==='1')app.set('trust proxy',1);
 app.disable('x-powered-by');
-app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],fontSrc:["'self'","https://fonts.gstatic.com"],imgSrc:["'self'","data:","https://res.cloudinary.com"],frameSrc:["'self'","https://maps.google.com","https://www.google.com"],connectSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:production?[]:null}},strictTransportSecurity:production?undefined:false}));
+app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'","https://apis.google.com"],styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],fontSrc:["'self'","https://fonts.gstatic.com"],imgSrc:["'self'","data:","https://res.cloudinary.com"],frameSrc:["'self'",...(firebaseConfig()?['https://'+firebaseConfig()!.authDomain]:[]),"https://maps.google.com","https://www.google.com"],connectSrc:["'self'","https://identitytoolkit.googleapis.com","https://securetoken.googleapis.com"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:production?[]:null}},crossOriginOpenerPolicy:{policy:'same-origin-allow-popups'},strictTransportSecurity:production?undefined:false}));
 app.get('/api/health',(_req,res)=>{const ready=mongoose.connection.readyState===1;res.status(ready?200:503).json({ok:ready})});
 const apiHost=(process.env.API_HOST??'').trim().toLowerCase();
 app.use((req,res,next)=>{
@@ -73,12 +75,13 @@ app.get('/api/config',async(req,res)=>{
  // Custom domains reach the API through the shared frontend proxy, so the browser reports its own hostname. Only public data depends on it.
  const host=typeof req.query.host==='string'?req.query.host.toLowerCase().slice(0,253):'';
  if(route.kind==='admin'&&host&&!isPlatformHost(host)){tenantSlug=await slugForDomain(host);unknownHost=!tenantSlug}
- res.json({adminOrigin:origin,baseDomain:baseDomain||null,tenantSlug,unknownHost,...(route.kind==='admin'?{billing:await billingConfig(),cloudinaryEnabled:cloudinaryEnabled(),supportPhone:(process.env.SUPPORT_PHONE??'').trim()||null}:{})});
+ res.json({adminOrigin:origin,baseDomain:baseDomain||null,tenantSlug,unknownHost,...(route.kind==='admin'?{billing:await billingConfig(),cloudinaryEnabled:cloudinaryEnabled(),firebase:firebaseConfig(),supportPhone:(process.env.SUPPORT_PHONE??'').trim()||null,supportEmail:(process.env.SUPPORT_EMAIL??'').trim()||null,businessAddress:(process.env.BUSINESS_ADDRESS??'').trim()||null,legalName:(process.env.BILLING_LEGAL_NAME??'').trim()||'Urbexon Software Solutions LLP'}:{})});
 });
 app.post('/api/callbacks',rateLimit({windowMs:10*60_000,limit:20,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again in a few minutes.'}}),requestCallback);
 app.post('/api/auth/register',authLimit,async(req,res)=>{const p=signupSchema.parse(req.body);const u=await User.create({name:p.name,email:p.email,passwordHash:await hashPassword(p.password)});await login(res,u,req)});
 const dummy=await hashPassword('not-a-real-account-password');
 app.post('/api/auth/login',authLimit,async(req,res)=>{const p=loginSchema.parse(req.body),u=await User.findOne({email:p.email});const valid=await verifyPassword(p.password,u?.passwordHash??dummy);if(!u||!valid)throw fail(401,'Incorrect email or password.');await login(res,u,req)});
+app.post('/api/auth/google',authLimit,async(req,res)=>{await login(res,await googleUser(req),req)});
 app.post('/api/auth/logout',async(req,res)=>{const t=req.cookies[cookie];if(typeof t==='string')await Session.deleteOne({tokenHash:digest(t)});res.clearCookie(cookie,cookieOptions);res.json({ok:true})});
 app.post('/api/auth/forgot-password',authLimit,async(req,res)=>{
  const {email}=forgotPasswordSchema.parse(req.body);
@@ -155,7 +158,8 @@ app.post('/api/stores/:id/billing/create',createBilling);
 app.post('/api/stores/:id/billing/refresh',refreshBilling);
 app.post('/api/stores/:id/billing/cancel',cancelBilling);
 app.post('/api/stores/:id/billing/change-plan',changePlan);
-app.get('/api/stores/:id/billing/receipt',getBillingReceipt);
+app.get('/api/stores/:id/billing/invoices',getInvoices);
+app.put('/api/stores/:id/billing/details',saveBillingDetails);
 app.get('/api/stores/:id/billing/history',listBillingHistory);
 const publicLimit=(windowMs:number,limit:number)=>rateLimit({windowMs,limit,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again in a few minutes.'}});
 app.post('/api/public/:slug/event',publicLimit(60_000,60),recordEvent);

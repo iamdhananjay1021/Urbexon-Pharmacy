@@ -112,9 +112,9 @@ export async function removeDomain(req:Request,res:Response){
  res.json(await reload(s._id));
 }
 export async function slugForDomain(host:string){
- // A super-admin "always off" also stops a domain that is already connected.
- const s=await Store.findOne({claimedDomain:host,'customDomain.status':'active','features.customDomain':{$ne:false}}).select('slug').lean();
- return s?.slug??null;
+ const s=await Store.findOne({claimedDomain:host,'customDomain.status':'active'}).select('slug').lean();
+ // A super-admin "always off", or a paid term that has run out, also stops a connected domain.
+ return s&&(await customDomainAllowed(s._id)).allowed?s.slug:null;
 }
 /** Hosts that serve the Urbexon app itself rather than a pharmacy. */
 export function isPlatformHost(host:string){return host===new URL(platformOrigin).hostname||host==='localhost'||/^[\d.]+$/.test(host)||host.includes(':')||host.endsWith('.vercel.app')}

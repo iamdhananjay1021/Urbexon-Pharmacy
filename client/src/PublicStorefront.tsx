@@ -6,7 +6,7 @@ import {AlertDialog,StoreNotices,track,useVisitTracking,type Offer} from './Stor
 import type {Timing} from './openStatus';
 import {dateLabel,fresh,type Profile,type Stock,type WebsiteTemplate} from './types';
 
-type PublicData={profile:Omit<Profile,'photoConsent'>;stock:Stock[];stockUpdatedAt:string;publishedAt:string;features?:{report?:boolean;alerts?:boolean};offers?:Offer[];timing?:Timing|null};
+type PublicData={profile:Omit<Profile,'photoConsent'>;stock:Stock[];stockUpdatedAt:string;publishedAt:string;features?:{report?:boolean;alerts?:boolean;qr?:boolean};offers?:Offer[];timing?:Timing|null};
 type FilterMode='all'|'in_stock'|'out_of_stock';
 
 const cleanPhone=(value:string)=>value.replace(/[^+0-9]/g,'');
@@ -280,7 +280,7 @@ export default function PublicStorefront({slug}:{slug:string}){
      </section>
     </main>
 
-    <StoreFooter id="contact" p={p} links={simpleLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit="Website by Urbexon"/>
+    <StoreFooter qr={data.features?.qr} id="contact" p={p} links={simpleLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit="Website by Urbexon"/>
     <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={simpleLinks} p={p} phoneTel={phoneTel} wa={generalWa}/>
     {detailModal}
     {legalModal}{alertModal}
@@ -448,7 +448,7 @@ export default function PublicStorefront({slug}:{slug:string}){
      </div>
     </section>
 
-    <StoreFooter p={p} links={proLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit={<>Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></>}/>
+    <StoreFooter qr={data.features?.qr} p={p} links={proLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit={<>Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></>}/>
     <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={proLinks} p={p} phoneTel={phoneTel} wa={generalWa}/>
     {detailModal}
     {legalModal}{alertModal}
@@ -713,7 +713,7 @@ export default function PublicStorefront({slug}:{slug:string}){
     </div>
    </section>
 
-   <StoreFooter p={p} links={navLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} lang={lang}/>
+   <StoreFooter qr={data.features?.qr} p={p} links={navLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} lang={lang}/>
    <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={navLinks} p={p} phoneTel={phoneTel} wa={generalWa} lang={lang} onLang={()=>setLang(l=>l==='en'?'hi':'en')}/>
 
    {enquiryItems.length>0&&(

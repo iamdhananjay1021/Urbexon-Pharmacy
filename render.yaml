@@ -40,7 +40,25 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: FIREBASE_APP_ID
+        sync: false
       - key: SUPPORT_PHONE
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: INVOICE_SIGNATORY
+        sync: false
+      - key: INVOICE_SIGNATURE_URL
+        sync: false
+      - key: BILLING_SAC
+        value: "998315"
+      - key: BUSINESS_ADDRESS
         sync: false
       - key: VERCEL_TOKEN
         sync: false

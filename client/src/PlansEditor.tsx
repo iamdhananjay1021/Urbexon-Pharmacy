@@ -33,6 +33,7 @@ export default function PlansEditor({onSaved}:{onSaved:(msg:string)=>void}){
    <label className="field"><span>Monthly price (₹)</span><input type="number" inputMode="numeric" required min={1} max={100000} step={1} value={t.monthly} onChange={e=>set(id,{monthly:e.target.value})}/></label>
    <label className="field"><span>Yearly price (₹)</span><input type="number" inputMode="numeric" required min={1} max={100000} step={1} value={t.annual} onChange={e=>set(id,{annual:e.target.value})}/></label>
    <p className="tiny muted">{off>0?'Yearly buyers save '+money(off)+'.':'Yearly costs the same as or more than 12 months.'}</p>
+   {(m>1500000||a>1500000)&&<p className="tiny" role="alert">Above ₹15,000, autopay asks the buyer to approve every charge.</p>}
    {flags.map(([key,label])=><label className="pe-check" key={key}><input type="checkbox" checked={t[key]} onChange={e=>set(id,{[key]:e.target.checked})}/><span>{label}</span></label>)}
   </fieldset>})}</div>
   <section className="card"><h2>Save changes</h2><p>New prices apply to new subscriptions and plan changes; current subscribers keep the price they agreed to. Feature switches apply to every pharmacy on the plan at once.</p>

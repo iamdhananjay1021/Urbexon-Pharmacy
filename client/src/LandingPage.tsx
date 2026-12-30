@@ -2,16 +2,15 @@ import {useState} from 'react';
 import {Plus,ArrowRight,ExternalLink,ShieldCheck,MessageCircle,QrCode,Globe,Check,Menu,X,Languages,FileSpreadsheet,PhoneCall} from 'lucide-react';
 
 import {HelpBar,HelpDialog} from './HelpDesk';
+import Logo from './Logo';
+import {legalLinks} from './LegalPages';
 import {currentTiers,money,tierCopy,tierPoints,yearlySaving} from './plans';
 import type {Cycle} from './types';
 
 type Props={onLogin:()=>void;onSignup:()=>void};
 
 const BrandMark=({light=false}:{light?:boolean})=>(
- <div className={'lp-brand '+(light?'light':'')}>
-  <span className="lp-brand-icon"><Plus size={18} strokeWidth={2.8}/></span>
-  <div><strong>Urbe<span>xon</span></strong><small>PHARMACY</small></div>
- </div>
+ <div className="lp-brand"><Logo light={light}/></div>
 );
 
 export default function LandingPage({onLogin,onSignup}:Props){
@@ -150,6 +149,10 @@ export default function LandingPage({onLogin,onSignup}:Props){
       <button type="button" onClick={onSignup}>Create account</button>
       <button type="button" onClick={()=>setHelp(true)}>Get help</button>
       <a href="/admin">Admin portal</a>
+     </div>
+     <div>
+      <h4>LEGAL</h4>
+      {legalLinks.map(([id,label])=><a key={id} href={'/'+id}>{label}</a>)}
      </div>
     </div>
     <div className="lp-wrap lp-footer-bottom">

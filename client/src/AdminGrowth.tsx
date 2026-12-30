@@ -1,20 +1,23 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {AlertCircle,ChevronLeft,ChevronRight,Search,Trash2,X} from 'lucide-react';
 import {api} from './api';
-import {dateLabel,publicUrl} from './types';
+import {dateLabel,publicUrl,type TierId} from './types';
 import {HoursFields,NoticeFields,ReportView,type AlertRow,type Extras,type Features,type Report} from './GrowthPanel';
 
 type Row={id:string;slug:string;name:string;views:number;calls:number;whatsapp:number;openAlerts:number};
 type List={items:Row[];total:number;page:number;limit:number};
 type Switches=Features&{customDomain:boolean};
 type Domain={host:string;status:'pending'|'verified'|'active';message:string;records:{type:string;name:string;value:string}[]}|null;
-type Detail={id:string;name:string;slug:string;domain:Domain;features:Switches;override:Partial<Switches>;extras:Extras;report:Report;alerts:AlertRow[]};
+type Grant={tier:TierId;until:string}|null;
+type Detail={grant:Grant;billingRequired:boolean;id:string;name:string;slug:string;domain:Domain;features:Switches;override:Partial<Switches>;extras:Extras;report:Report;alerts:AlertRow[]};
+// Dates are chosen and shown in Indian time.
+const indiaDay=(at:number)=>new Date(at+330*60_000).toISOString().slice(0,10);
 const names:[keyof Switches,string][]=[['customDomain','Custom domain'],['report','Visitor report'],['qr','QR poster'],['alerts','Stock alerts'],['offers','Offers banner'],['openStatus','Open/closed badge']];
 const errText=(e:unknown)=>e instanceof Error?e.message:'Something went wrong.';
 
 export default function AdminGrowth(){
- const [list,setList]=useState<List|null>(null),[page,setPage]=useState(1),[q,setQ]=useState(''),[draft,setDraft]=useState(''),[detail,setDetail]=useState<Detail|null>(null),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[host,setHost]=useState(''),[edit,setEdit]=useState<Extras|null>(null);
- const show=(d:Detail)=>{setDetail(d);setEdit(d.extras)};
+ const [list,setList]=useState<List|null>(null),[page,setPage]=useState(1),[q,setQ]=useState(''),[draft,setDraft]=useState(''),[detail,setDetail]=useState<Detail|null>(null),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[host,setHost]=useState(''),[edit,setEdit]=useState<Extras|null>(null),[plan,setPlan]=useState<{tier:TierId;until:string}>({tier:'premium',until:''});
+ const show=(d:Detail)=>{setDetail(d);setEdit(d.extras);setPlan({tier:d.grant?.tier??'premium',until:indiaDay(d.grant?Date.parse(d.grant.until):Date.now()+30*86400000)})};
  async function load(){setError('');try{setList(await api<List>('/admin/growth?'+new URLSearchParams({page:String(page),q})))}catch(e){setError(errText(e))}}
  useEffect(()=>{void load()},[page,q]);
  async function open(id:string){setError('');setReason('');setHost('');try{show(await api<Detail>('/admin/stores/'+id+'/growth'))}catch(e){setError(errText(e))}}
@@ -45,6 +48,16 @@ export default function AdminGrowth(){
    <div className="drawer-body">
     {problem}
     <label className="field"><span>Reason for your change</span><input maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="For example, free trial for one month"/></label>
+    <form className="card" onSubmit={e=>{e.preventDefault();void change('/grant','PUT',plan)}}><h3>Free plan</h3>
+     <p className="tiny">For a trial, a cash payment or an older client. It does not stop a Razorpay charge the owner already has.{!detail.billingRequired&&' Paid plans are not enforced yet, so this has no effect until BILLING_REQUIRED is on.'}</p>
+     <p>{detail.grant?<><strong>{detail.grant.tier.replace(/^./,c=>c.toUpperCase())}</strong> {Date.parse(detail.grant.until)>Date.now()?'until':'ended on'} {dateLabel(detail.grant.until)}</>:'No free plan given.'}</p>
+     <div className="gp-domain">
+      <label className="field"><span>Plan</span><select value={plan.tier} onChange={e=>setPlan({...plan,tier:e.target.value as TierId})}><option value="starter">Starter</option><option value="pro">Pro</option><option value="premium">Premium</option></select></label>
+      <label className="field"><span>Free until</span><input type="date" required min={indiaDay(Date.now())} value={plan.until} onChange={e=>setPlan({...plan,until:e.target.value})}/></label>
+     </div>
+     <div className="admin-action-list spaced"><button className="btn primary" disabled={busy}>{detail.grant?'Update free plan':'Give free plan'}</button>
+      {detail.grant&&<button type="button" className="btn danger" disabled={busy} onClick={()=>{if(window.confirm('Remove the free plan from '+detail.name+'?'))void change('/grant','PUT',{tier:null,until:null})}}>Remove</button>}</div>
+    </form>
     <section className="card"><h3>Features for this pharmacy</h3><p className="tiny">“Plan default” follows the Plans tab.</p>
      {names.map(([id,label])=><label className="gp-feature" key={id}><span>{label}<small>{detail.features[id]?'On now':'Off now'}</small></span>
       <select disabled={busy} value={detail.override[id]===undefined?'plan':detail.override[id]?'on':'off'} onChange={e=>void change('/features','PUT',{feature:id,value:e.target.value==='plan'?null:e.target.value==='on'})}><option value="plan">Plan default</option><option value="on">Always on</option><option value="off">Always off</option></select></label>)}
