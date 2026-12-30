@@ -29,7 +29,7 @@ async function issue(b:any,cycle:number){
  const from=supplier(),profile=store.published?.profile??store.profile??{},details=store.billingDetails??{};
  const percent=from.gstin?Math.max(0,Math.min(50,Number(env('BILLING_GST_PERCENT','18'))||0)):0;
  const place=from.gstin?placeOfSupply({gstin:details.gstin,state:details.state,address:profile.address},from.state):'';
- const at=new Date(),fy=fiscalYear(at);
+ const at=new Date(),test=b.testMode===true,year=fiscalYear(at),fy=(test?'T':'')+year;
  const data={supplier:from,
   customer:{name:profile.name??'',contact:owner?.name??'',email:owner?.email??'',phone:profile.phone??'',address:profile.address??'',gstin:details.gstin??'',licenseNumber:profile.licenseNumber??''},
   item:{description:'Pharmacy website subscription — '+(isTier(b.tier)?tierNames[b.tier as keyof typeof tierNames]+' plan':'website plan')+', '+(b.plan==='annual'?'yearly':'monthly'),detail:'Website: '+store.slug+' · billing cycle '+cycle},
@@ -38,7 +38,7 @@ async function issue(b:any,cycle:number){
  // The next number is taken only by the insert itself, so a failure never leaves a hole in the series.
  for(let attempt=0;attempt<8;attempt++){
   const last=await Invoice.findOne({fy}).sort({seq:-1}).select('seq').lean() as any,seq=(last?.seq??0)+1;
-  try{await Invoice.create({fy,seq,number:invoiceNumber(fy,seq),storeId:b.storeId,...key,issuedAt:at,data});return}
+  try{await Invoice.create({fy,seq,number:invoiceNumber(year,seq,test),storeId:b.storeId,...key,issuedAt:at,data});return}
   catch(e:any){if(e?.code!==11000)throw e;if(await Invoice.exists(key))return}
  }
  throw new Error('Could not number the invoice.');
@@ -53,7 +53,7 @@ export async function ensureInvoices(b:any){
   for(let cycle=1;cycle<=b.creditedCount;cycle++)if(!have.has(cycle))await issue(b,cycle);
  }catch(e:any){console.error('Invoice could not be issued.',e?.message)}
 }
-export const invoicesOf=async(storeId:unknown)=>(await Invoice.find({storeId}).sort({issuedAt:-1,seq:-1}).limit(120).lean()).map((i:any)=>({number:i.number,issuedAt:i.issuedAt,...i.data}));
+export const invoicesOf=async(storeId:unknown,test:boolean)=>(await Invoice.find({storeId,fy:test?/^T/:/^\d/}).sort({issuedAt:-1,seq:-1}).limit(120).lean()).map((i:any)=>({number:i.number,issuedAt:i.issuedAt,...i.data}));
 
 const detailsInput=z.object({gstin:z.string().trim().toUpperCase().refine(v=>!v||(gstinPattern.test(v)&&!!states[v.slice(0,2)]),'Enter a valid 15 character GSTIN.'),state:z.string().refine(v=>!v||!!states[v],'Choose a state.')}).strict();
 export async function saveBillingDetails(req:Request,res:Response){

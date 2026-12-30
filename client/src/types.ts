@@ -11,7 +11,7 @@ export const fresh=(s:string|null)=>!!s&&Date.now()-new Date(s).getTime()<=7*864
 export type TierId=WebsiteTemplate;
 export type Cycle='monthly'|'annual';
 export type Tier={id:TierId;name:string;monthly:number;annual:number;customDomain:boolean;report?:boolean;qr?:boolean;alerts?:boolean;offers?:boolean;openStatus?:boolean};
-export type BillingConfig={enabled:boolean;required:boolean;testMode:boolean;graceDays?:number;autoUnpublish?:boolean;gstPercent?:number;tiers?:Tier[]};
+export type BillingConfig={enabled:boolean;required:boolean;testMode:boolean;keyId?:string|null;graceDays?:number;autoUnpublish?:boolean;gstPercent?:number;tiers?:Tier[]};
 export type RuntimeConfig={adminOrigin:string;baseDomain:string|null;tenantSlug:string|null;unknownHost?:boolean;supportPhone?:string|null;supportEmail?:string|null;businessAddress?:string|null;legalName?:string;billing?:BillingConfig;cloudinaryEnabled?:boolean;firebase?:{apiKey:string;authDomain:string;projectId:string;appId:string}|null};
 export let runtime:RuntimeConfig={adminOrigin:window.location.origin,baseDomain:null,tenantSlug:null};
 export function configureRuntime(config:RuntimeConfig){runtime=config}

@@ -207,7 +207,7 @@
 .tier-preview .tp-body{flex:1;padding:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .tier-preview.starter .tp-body{grid-template-columns:1fr}
 .tier-preview .tp-body i{display:block;border-radius:4px;background:#e3eae5}
-.tier-desc{margin-top:6px;line-height:1.4;text-align:left}
+.tier-desc{margin-top:6px;line-height:1.4;text-align:left}.tier-plan{margin-top:8px;font-weight:700;color:var(--accent);text-align:left}
 
 /* --- TIER 1: STARTER --- */
 .st-page{min-height:100vh;background:#f5f7f6;--st:#17684e;--st-soft:#e7f3ec}

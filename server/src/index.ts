@@ -10,7 +10,7 @@ import path from 'node:path';
 import {User,Session,Store,Billing,BillingAudit,PasswordReset,GatewayPlan,Callback,Visit,StockAlert} from './models.js';
 import {checkDomain,getDomain,isPlatformHost,removeDomain,setDomain,slugForDomain} from './custom-domain.js';
 import {classifyHost,reservedSlugs,type HostRoute} from './domain.js';
-import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,refreshBilling,cancelBilling,changePlan,getInvoices,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
+import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,verifyPayment,refreshBilling,cancelBilling,changePlan,getInvoices,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
 import {saveBillingDetails} from './invoices.js';
 import {signupSchema,loginSchema,forgotPasswordSchema,resetPasswordSchema,storeSchema,stockSchema,versionSchema,publishIssues,slugSchema} from './validation.js';
 import {hashPassword,verifyPassword,token,digest} from './security.js';
@@ -34,7 +34,7 @@ if(production&&!origin.startsWith('https://'))throw new Error('Production APP_OR
 const app=express();
 if(process.env.TRUST_PROXY==='1')app.set('trust proxy',1);
 app.disable('x-powered-by');
-app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'","https://apis.google.com"],styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],fontSrc:["'self'","https://fonts.gstatic.com"],imgSrc:["'self'","data:","https://res.cloudinary.com"],frameSrc:["'self'",...(firebaseConfig()?['https://'+firebaseConfig()!.authDomain]:[]),"https://maps.google.com","https://www.google.com"],connectSrc:["'self'","https://identitytoolkit.googleapis.com","https://securetoken.googleapis.com"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:production?[]:null}},crossOriginOpenerPolicy:{policy:'same-origin-allow-popups'},strictTransportSecurity:production?undefined:false}));
+app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'","https://apis.google.com","https://checkout.razorpay.com"],styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],fontSrc:["'self'","https://fonts.gstatic.com"],imgSrc:["'self'","data:","https://res.cloudinary.com"],frameSrc:["'self'","https://api.razorpay.com",...(firebaseConfig()?['https://'+firebaseConfig()!.authDomain]:[]),"https://maps.google.com","https://www.google.com"],connectSrc:["'self'","https://identitytoolkit.googleapis.com","https://securetoken.googleapis.com","https://api.razorpay.com","https://lumberjack.razorpay.com"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:production?[]:null}},crossOriginOpenerPolicy:{policy:'same-origin-allow-popups'},strictTransportSecurity:production?undefined:false}));
 app.get('/api/health',(_req,res)=>{const ready=mongoose.connection.readyState===1;res.status(ready?200:503).json({ok:ready})});
 const apiHost=(process.env.API_HOST??'').trim().toLowerCase();
 app.use((req,res,next)=>{
@@ -155,6 +155,7 @@ app.post('/api/stores/:id/alerts/:alertId/informed',finishAlert);
 app.delete('/api/stores/:id/alerts/:alertId',deleteAlert);
 app.get('/api/stores/:id/billing',getBilling);
 app.post('/api/stores/:id/billing/create',createBilling);
+app.post('/api/stores/:id/billing/verify-payment',verifyPayment);
 app.post('/api/stores/:id/billing/refresh',refreshBilling);
 app.post('/api/stores/:id/billing/cancel',cancelBilling);
 app.post('/api/stores/:id/billing/change-plan',changePlan);

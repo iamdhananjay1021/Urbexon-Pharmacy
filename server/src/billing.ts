@@ -19,8 +19,12 @@ export const billingAutoUnpublish=process.env.BILLING_AUTO_UNPUBLISH==='true';
 const gstPercent=Math.max(0,Math.min(50,Number(process.env.BILLING_GST_PERCENT??18)||0));
 const keyId=process.env.RAZORPAY_KEY_ID??'',secret=process.env.RAZORPAY_KEY_SECRET??'',webhookSecret=process.env.RAZORPAY_WEBHOOK_SECRET??'';
 const ready=enabled&&!!keyId&&!!secret&&!!webhookSecret;
+const testKeys=keyId.startsWith('rzp_test_');
+// Test and live payments may share a database. A record from the other mode never counts.
+const sameMode=(b:any)=>b?.testMode==null||b.testMode===testKeys;
+const current_=(b:any)=>b&&sameMode(b)?b:null;
 export function assertBillingConfig(){if((enabled||billingRequired)&&!ready)throw new Error('Billing enabled/required but Razorpay secrets are missing.');if(billingRequired&&!enabled)throw new Error('Enable billing before requiring payment.');if(enabled&&process.env.NODE_ENV==='production'&&!keyId.startsWith('rzp_live_')&&process.env.ALLOW_RAZORPAY_TEST_IN_PRODUCTION!=='true')throw new Error('Production billing requires live credentials. Override only for isolated staging.')}
-export const billingConfig=async()=>({enabled:ready,required:billingRequired,testMode:keyId.startsWith('rzp_test_'),graceDays:billingGraceDays,autoUnpublish:billingAutoUnpublish,gstPercent,tiers:await publicTiers()});
+export const billingConfig=async()=>({enabled:ready,required:billingRequired,testMode:testKeys,keyId:ready?keyId:null,graceDays:billingGraceDays,autoUnpublish:billingAutoUnpublish,gstPercent,tiers:await publicTiers()});
 type Remote={id:string;plan_id:string;status:string;paid_count:number;current_end:number|null;quantity:number;short_url?:string|null;payment_method?:unknown;notes?:Record<string,string>};
 const remoteSchema=z.object({id:z.string().regex(/^sub_[A-Za-z0-9]+$/),plan_id:z.string(),status:z.string().refine(x=>knownStatuses.has(x)&&!['creating','uncertain'].includes(x)),paid_count:z.number().int().nonnegative(),current_end:z.number().int().positive().nullable().optional().transform(x=>x??null),quantity:z.number().int().positive(),short_url:z.string().nullable().optional(),notes:z.record(z.string()).optional()}).passthrough();
 async function provider<T=unknown>(path:string,method='GET',body?:unknown):Promise<T>{
@@ -34,18 +38,18 @@ const validateRemote=(raw:unknown,...planIds:(string|null|undefined)[]):Remote=>
 /** Razorpay can change only card subscriptions; UPI and bank mandates have to be bought again. */
 const switchable=(method:unknown)=>!method||method==='card';
 const noSwitch='A UPI or bank autopay subscription cannot be switched. Cancel the renewal, then choose the new plan after your paid term ends.';
-const summary=(b:any)=>{if(!b)return null;const access=subscriptionAccess(b.paidUntil,billingGraceDays);return {canSwitch:switchable(b.paymentMethod),tier:b.tier??null,plan:b.plan,amount:b.amount??null,pendingTier:b.pendingTier??null,pendingPlan:b.pendingPlan??null,pendingPlanEffectiveAt:b.pendingPlanEffectiveAt??null,status:b.status,paidUntil:b.paidUntil,paidCount:b.paidCount,cancelRequested:b.cancelRequested,checkoutUrl:b.status==='created'?safeCheckoutUrl(b.checkoutUrl):null,active:hasPaidAccess(b.paidUntil),accessState:access.state,daysRemaining:access.daysRemaining,graceEndsAt:access.graceEndsAt,updatedAt:b.updatedAt}};
+const summary=(b:any)=>{if(!b)return null;const access=subscriptionAccess(b.paidUntil,billingGraceDays);return {subscriptionId:b.status==='created'?b.providerId??null:null,canSwitch:switchable(b.paymentMethod),tier:b.tier??null,plan:b.plan,amount:b.amount??null,pendingTier:b.pendingTier??null,pendingPlan:b.pendingPlan??null,pendingPlanEffectiveAt:b.pendingPlanEffectiveAt??null,status:b.status,paidUntil:b.paidUntil,paidCount:b.paidCount,cancelRequested:b.cancelRequested,checkoutUrl:b.status==='created'?safeCheckoutUrl(b.checkoutUrl):null,active:hasPaidAccess(b.paidUntil),accessState:access.state,daysRemaining:access.daysRemaining,graceEndsAt:access.graceEndsAt,updatedAt:b.updatedAt}};
 async function requireOwned(req:Request,res:Response){const id=String(req.params.id);if(!mongoose.isValidObjectId(id))throw fail(404,'Store not found.');const s=await Store.findOne({_id:id,owner:res.locals.user._id}).select('_id owner').lean();if(!s)throw fail(404,'Store not found.');return s}
 /** A free plan given by the super-admin. It counts like a paid term that ends at `until`. */
 export const grantOf=(grant:any):{tier:TierId;until:Date}|null=>{const until=new Date(grant?.until??NaN);return grant&&isTier(grant.tier)&&Number.isFinite(until.getTime())?{tier:grant.tier,until}:null};
 const activeGrant=(grant:any)=>{const g=grantOf(grant);return g&&subscriptionAccess(g.until,billingGraceDays).allowedWithGrace?{tier:g.tier,until:g.until}:null};
-const respond=async(b:any,storeId:unknown)=>({config:await billingConfig(),billing:summary(b),grant:activeGrant((await Store.findById(storeId).select('grant').lean() as any)?.grant)});
+const respond=async(b:any,storeId:unknown)=>({config:await billingConfig(),billing:summary(current_(b)),grant:activeGrant((await Store.findById(storeId).select('grant').lean() as any)?.grant)});
 const highest=(tiers:TierId[]):TierId|null=>tiers.sort((a,b)=>tierIds.indexOf(b)-tierIds.indexOf(a))[0]??null;
 /** The best plan a pharmacy holds now, from its subscription or a free grant. */
 async function entitlement(storeId:unknown){
  const [b,s]=await Promise.all([Billing.findOne({storeId}).lean() as Promise<any>,Store.findById(storeId).select('grant').lean() as Promise<any>]);
  // Subscriptions sold before separate plans existed included every design, so they count as Premium.
- const sources:{tier:TierId;until:Date|null}[]=b?[{tier:isTier(b.tier)?b.tier:'premium',until:b.paidUntil??null}]:[];
+ const sources:{tier:TierId;until:Date|null}[]=current_(b)?[{tier:isTier(b.tier)?b.tier:'premium',until:b.paidUntil??null}]:[];
  const grant=grantOf(s?.grant);if(grant)sources.push(grant);
  return {
   current:highest(sources.filter(x=>hasPaidAccess(x.until)).map(x=>x.tier)),
@@ -123,8 +127,8 @@ export async function createBilling(req:Request,res:Response){
  const s=await requireOwned(req,res),{tier,plan,amount,totalCount}=await chosenPlan(req.body);
  let current=await Billing.findOne({storeId:s._id}).lean() as any;
  // An unfinished checkout expires at the gateway without telling us; ask before reusing its link.
- if(current?.status==='created'&&current.providerId)current=await reconcileSubscription(current.providerId);
- if(current&&(!terminal.has(current.status)||hasPaidAccess(current.paidUntil))){
+ if(current&&sameMode(current)&&current.status==='created'&&current.providerId)current=await reconcileSubscription(current.providerId);
+ if(current&&sameMode(current)&&(!terminal.has(current.status)||hasPaidAccess(current.paidUntil))){
   if(current.tier===tier&&current.plan===plan&&current.amount===amount&&current.status==='created'&&safeCheckoutUrl(current.checkoutUrl)){res.json(await respond(current,s._id));return}
   throw fail(409,current.status==='created'?'A payment for another plan is waiting. Cancel that subscription first, then choose again.':'A subscription already exists or is being reconciled. Refresh billing or contact support before creating another.');
  }
@@ -132,8 +136,8 @@ export async function createBilling(req:Request,res:Response){
  const attempt=randomUUID();
  let claimed;
  try{
-  if(current){claimed=await Billing.findOneAndUpdate({_id:current._id,revision:current.revision,status:{$in:[...terminal]},$or:[{paidUntil:null},{paidUntil:{$lte:new Date()}}]},{$set:{tier,plan,planId,amount,pendingTier:null,pendingPlan:null,pendingPlanId:null,pendingAmount:null,pendingPlanEffectiveAt:null,attempt,status:'creating',checkoutUrl:null,paidUntil:null,paidCount:0,creditedCount:0,cancelRequested:false,paymentMethod:null},$unset:{providerId:1},$inc:{revision:1}},{new:true}).lean()}
-  else claimed=await Billing.create({storeId:s._id,owner:s.owner,tier,plan,planId,amount,attempt,status:'creating'});
+  if(current){claimed=await Billing.findOneAndUpdate({_id:current._id,revision:current.revision,...(sameMode(current)?{status:{$in:[...terminal]},$or:[{paidUntil:null},{paidUntil:{$lte:new Date()}}]}:{})},{$set:{tier,plan,planId,amount,pendingTier:null,pendingPlan:null,pendingPlanId:null,pendingAmount:null,pendingPlanEffectiveAt:null,attempt,status:'creating',checkoutUrl:null,paidUntil:null,paidCount:0,creditedCount:0,cancelRequested:false,paymentMethod:null,testMode:testKeys},$unset:{providerId:1},$inc:{revision:1}},{new:true}).lean()}
+  else claimed=await Billing.create({storeId:s._id,owner:s.owner,tier,plan,planId,amount,attempt,status:'creating',testMode:testKeys});
  }catch(e:any){if(e?.code===11000)throw fail(409,'A subscription is already being created. Refresh billing.');throw e}
  if(!claimed)throw fail(409,'Billing changed. Refresh before continuing.');
  try{
@@ -149,6 +153,18 @@ export async function createBilling(req:Request,res:Response){
   await Billing.updateOne({storeId:s._id,attempt,status:'creating'},{$set:{status:'uncertain'},$inc:{revision:1}});
   throw fail(503,'Subscription creation needs verification. Do not retry payment. Refresh status or contact support.');
  }
+}
+const paymentProof=z.object({razorpay_payment_id:z.string().regex(/^pay_[A-Za-z0-9]+$/),razorpay_subscription_id:z.string().regex(/^sub_[A-Za-z0-9]+$/),razorpay_signature:z.string().max(200)}).strict();
+/** Checkout's success callback. The signature proves Razorpay sent it; the paid term still comes from Razorpay itself. */
+export async function verifyPayment(req:Request,res:Response){
+ if(!ready)throw fail(503,'Payment gateway is not configured.');
+ const s=await requireOwned(req,res),p=paymentProof.parse(req.body);
+ const b=current_(await Billing.findOne({storeId:s._id}).lean());
+ if(!b||b.providerId!==p.razorpay_subscription_id)throw fail(400,'This payment does not belong to this pharmacy.');
+ if(!validWebhook(Buffer.from(p.razorpay_payment_id+'|'+b.providerId),p.razorpay_signature,secret))throw fail(400,'Payment could not be verified. Do not pay again; refresh the status.');
+ // If Razorpay is slow right now, the webhook or a refresh records the term.
+ const next=await reconcileSubscription(b.providerId).catch(()=>b);
+ res.json(await respond(next,s._id));
 }
 export async function cancelBilling(req:Request,res:Response){
  const s=await requireOwned(req,res),b=await Billing.findOne({storeId:s._id}).lean();if(!b?.providerId)throw fail(409,'No gateway subscription is available to cancel.');
@@ -204,8 +220,8 @@ export async function changePlan(req:Request,res:Response){
 export async function getInvoices(req:Request,res:Response){
  const s=await requireOwned(req,res);
  // Issues anything that failed while the payment was being processed.
- await ensureInvoices(await Billing.findOne({storeId:s._id}).lean());
+ await ensureInvoices(current_(await Billing.findOne({storeId:s._id}).lean()));
  const details=(await Store.findById(s._id).select("billingDetails").lean() as any)?.billingDetails??{};
- res.json({invoices:await invoicesOf(s._id),details:{gstin:details.gstin??"",state:details.state??""},states,waiting:!!invoiceSetupProblem()});
+ res.json({invoices:await invoicesOf(s._id,testKeys),details:{gstin:details.gstin??"",state:details.state??""},states,waiting:!!invoiceSetupProblem()});
 }
 export async function listBillingHistory(req:Request,res:Response){const s=await requireOwned(req,res);const events=await BillingAudit.find({storeId:s._id}).sort({createdAt:-1}).limit(30).select('event status paidUntil outcome error createdAt -_id').lean();res.json(events)}

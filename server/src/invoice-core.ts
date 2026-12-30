@@ -7,7 +7,7 @@ export function fiscalYear(at:Date){
  return String(start%100).padStart(2,'0')+'-'+String((start+1)%100).padStart(2,'0');
 }
 /** GST allows 16 characters and needs an unbroken series per financial year. */
-export const invoiceNumber=(fy:string,seq:number)=>'URB/'+fy+'/'+String(seq).padStart(6,'0');
+export const invoiceNumber=(fy:string,seq:number,test=false)=>(test?'TST/':'URB/')+fy+'/'+String(seq).padStart(6,'0');
 const stateIn=(address:string)=>Object.keys(states).find(code=>new RegExp('\\b'+states[code]+'\\b','i').test(address));
 /** The buyer's GSTIN wins, then the chosen state, then the address; an unknown buyer is taxed where the seller is. */
 export function placeOfSupply(buyer:{gstin?:string;state?:string;address?:string},supplierState:string){
