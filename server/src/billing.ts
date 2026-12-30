@@ -60,9 +60,9 @@ export async function assertCanPublish(store:any){
  if(!billingRequired)return;
  const access=await entitlement(store._id);
  if(!store.published&&!access.current)throw fail(402,'Choose a paid subscription before launching or relaunching this website.');
- // Stock and licence updates to a design that is already live are never blocked by billing.
+ // A site that went live without a plan, or whose plan has run out, stays as it is but takes no more updates.
+ if(store.published&&!access.withGrace)throw fail(402,'Choose a paid subscription to publish updates to this website.');
  const template=store.profile?.template??'starter';
- if(store.published&&template===(store.published.profile?.template??'starter'))return;
  const tier=access.withGrace;
  if(!tier||!tierCovers(tier,template))throw fail(402,`The ${tierNames[isTier(template)?template:'starter']} design needs the ${tierNames[isTier(template)?template:'starter']} plan. Upgrade in Subscription or choose another design in Appearance.`);
 }
