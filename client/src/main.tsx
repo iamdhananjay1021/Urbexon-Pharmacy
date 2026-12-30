@@ -59,7 +59,7 @@ function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initial
       {signup&&<div className="ax-input"><UserIcon size={16}/><input name="name" required maxLength={100} placeholder="Your full name" autoComplete="name"/></div>}
       {mode!=='reset'&&<div className="ax-input"><Mail size={16}/><input name="email" type="email" required placeholder="Username or email" autoComplete="email"/></div>}
       {mode!=='forgot'&&<div className="ax-input"><Lock size={16}/><input name="password" type={showPw?'text':'password'} required minLength={signup||mode==='reset'?12:1} maxLength={128} placeholder={signup||mode==='reset'?'Password (12+ characters)':'Password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/><button type="button" className="ax-eye" aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)}>{showPw?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>}
-      {mode==='login'&&<div className="ax-forgot-row"><button type="button" className="ax-link" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot?</button></div>}
+      {mode==='login'&&<div className="ax-forgot-row"><button type="button" className="ax-link" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot password?</button></div>}
       <button className="ax-btn" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Create account':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Login'}</button>
      {signup&&<p className="lg-note">By creating an account you agree to the <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy policy</a>.</p>}
      </form>

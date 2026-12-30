@@ -13,6 +13,8 @@ import {classifyHost,reservedSlugs,type HostRoute} from './domain.js';
 import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,verifyPayment,refreshBilling,cancelBilling,changePlan,getInvoices,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
 import {saveBillingDetails} from './invoices.js';
 import {signupSchema,loginSchema,forgotPasswordSchema,resetPasswordSchema,storeSchema,stockSchema,versionSchema,publishIssues,slugSchema} from './validation.js';
+import {brand,mailReady,sendMail} from './mail.js';
+import {welcomeMail,resetMail,passwordChangedMail} from './mail-core.js';
 import {hashPassword,verifyPassword,token,digest} from './security.js';
 import {firebaseConfig,googleUser} from './google.js';
 import adminRouter,{requireAdmin,requireOwner} from './admin.js';
@@ -64,11 +66,20 @@ async function auth(req:Request,res:Response,next:NextFunction){
  const user=await User.findById(s.userId).select('name email role disabledAt revision').lean();if(!user||(!canSignIn(user.disabledAt)||(user.revision??0)!==(s.userRevision??0)))throw fail(401,'Your account is unavailable. Contact support.');
  res.locals.user=user;next();
 }
+/** One welcome email per account, sent the first time it signs in while email is set up. */
+async function welcomeOnce(user:{_id:mongoose.Types.ObjectId,name:string,email:string,role?:string|null}){
+ if(!mailReady()||user.role==='superadmin')return;
+ const claim={_id:user._id,welcomedAt:null};
+ if(!(await User.updateOne(claim,{$set:{welcomedAt:new Date()}})).modifiedCount)return;
+ // If the mail service refuses it, the next sign-in tries again.
+ if(!await sendMail(user,welcomeMail(brand(origin),user.name)))await User.updateOne({_id:user._id},{$set:{welcomedAt:null}});
+}
 async function login(res:Response,user:{_id:mongoose.Types.ObjectId,name:string,email:string,role?:string|null,disabledAt?:Date|null,revision?:number|null},req:Request){
  if(!canSignIn(user.disabledAt))throw fail(403,'Your account is unavailable. Contact support.');
  const old=req.cookies[cookie];if(typeof old==='string')await Session.deleteOne({tokenHash:digest(old)});
  const t=token();await Session.create({tokenHash:digest(t),userId:user._id,userRevision:user.revision??0,expiresAt:new Date(Date.now()+sessionMs)});
  res.cookie(cookie,t,{...cookieOptions,maxAge:sessionMs});res.json({name:user.name,email:user.email,role:user.role??'owner'});
+ void welcomeOnce(user).catch(()=>console.error('Welcome email failed.'));
 }
 app.get('/api/config',async(req,res)=>{
  const route=res.locals.hostRoute as HostRoute;let tenantSlug=route.kind==='tenant'?route.slug:null,unknownHost=false;
@@ -85,8 +96,10 @@ app.post('/api/auth/google',authLimit,async(req,res)=>{await login(res,await goo
 app.post('/api/auth/logout',async(req,res)=>{const t=req.cookies[cookie];if(typeof t==='string')await Session.deleteOne({tokenHash:digest(t)});res.clearCookie(cookie,cookieOptions);res.json({ok:true})});
 app.post('/api/auth/forgot-password',authLimit,async(req,res)=>{
  const {email}=forgotPasswordSchema.parse(req.body);
+ // Say so plainly when nothing can be sent. It is the same answer for every address.
+ if(production&&!mailReady())throw fail(503,'Password reset email is not set up yet. Write to '+brand(origin).supportEmail+' for help.');
  const u=await User.findOne({email,disabledAt:null}).select('_id email name').lean();
- const generic={ok:true,message:'If an active account exists for that email, a password reset link has been queued.'};
+ const generic={ok:true,message:'If an account exists for that email, we have sent a password reset link. Check your inbox and spam folder.'};
  if(!u){res.json(generic);return}
  const rawToken=token();
  const ttlMin=Math.max(5,Math.min(120,Number(process.env.RESET_TOKEN_TTL_MINUTES??30)||30));
@@ -94,13 +107,9 @@ app.post('/api/auth/forgot-password',authLimit,async(req,res)=>{
  await PasswordReset.deleteMany({userId:u._id,usedAt:null});
  await PasswordReset.create({userId:u._id,tokenHash:digest(rawToken),expiresAt});
  const resetUrl=origin+'/?reset='+encodeURIComponent(rawToken);
- const webhook=process.env.MAIL_WEBHOOK_URL??'';
- if(webhook){
-  try{
-   await fetch(webhook,{method:'POST',headers:{'Content-Type':'application/json',...(process.env.MAIL_WEBHOOK_SECRET?{'X-Mail-Secret':process.env.MAIL_WEBHOOK_SECRET}:{})},body:JSON.stringify({to:u.email,name:u.name,subject:'Reset your Urbexon Pharmacy password',resetUrl,expiresAt:expiresAt.toISOString()}),signal:AbortSignal.timeout(8000)});
-  }catch{console.error('Password reset mail webhook failed.')}
- }
- res.json({...generic,...(!production&&!webhook?{devResetUrl:resetUrl}:{})});
+ // Not awaited, so the response time does not show whether the account exists.
+ void sendMail(u,resetMail(brand(origin),u.name,resetUrl,ttlMin),{resetUrl,expiresAt:expiresAt.toISOString()});
+ res.json({...generic,...(!production&&!mailReady()?{devResetUrl:resetUrl}:{})});
 });
 app.post('/api/auth/reset-password',authLimit,async(req,res)=>{
  const {token:rawToken,password}=resetPasswordSchema.parse(req.body);
@@ -110,6 +119,8 @@ app.post('/api/auth/reset-password',authLimit,async(req,res)=>{
  await User.updateOne({_id:rec.userId},{$set:{passwordHash:newHash},$inc:{revision:1}});
  await Session.deleteMany({userId:rec.userId});
  await PasswordReset.deleteMany({userId:rec.userId});
+ const changed=await User.findById(rec.userId).select('email name').lean();
+ if(changed)void sendMail(changed,passwordChangedMail(brand(origin),changed.name));
  res.clearCookie(cookie,cookieOptions);
  res.json({ok:true,message:'Password updated. Please sign in with your new password.'});
 });
