@@ -1,3 +1,4 @@
+import Loader from './Loader';
 import {useEffect,useState,type FormEvent} from 'react';
 import {AlertCircle,ChevronLeft,ChevronRight,Search,Trash2,X} from 'lucide-react';
 import {api} from './api';
@@ -40,7 +41,7 @@ export default function AdminGrowth(){
   {!detail&&problem}
   <section className="card">
    <form className="search" onSubmit={search}><Search size={16}/><input aria-label="Search pharmacies" placeholder="Search pharmacy name or address" value={draft} onChange={e=>setDraft(e.target.value)}/></form>
-   {!list?<p>Loading…</p>:list.items.length===0?<p className="muted spaced">No pharmacy found.</p>:<div className="table-wrap spaced"><table><thead><tr><th>Pharmacy</th><th>Visits (30 days)</th><th>Calls</th><th>WhatsApp</th><th>Open alerts</th><th>Action</th></tr></thead><tbody>{list.items.map(r=><tr key={r.id}><td><strong>{r.name}</strong><small className="table-secondary">{r.slug}</small></td><td>{r.views}</td><td>{r.calls}</td><td>{r.whatsapp}</td><td>{r.openAlerts}</td><td><button type="button" className="btn secondary" onClick={()=>void open(r.id)}>Manage</button></td></tr>)}</tbody></table></div>}
+   {!list?<Loader/>:list.items.length===0?<p className="muted spaced">No pharmacy found.</p>:<div className="table-wrap spaced"><table><thead><tr><th>Pharmacy</th><th>Visits (30 days)</th><th>Calls</th><th>WhatsApp</th><th>Open alerts</th><th>Action</th></tr></thead><tbody>{list.items.map(r=><tr key={r.id}><td><strong>{r.name}</strong><small className="table-secondary">{r.slug}</small></td><td>{r.views}</td><td>{r.calls}</td><td>{r.whatsapp}</td><td>{r.openAlerts}</td><td><button type="button" className="btn secondary" onClick={()=>void open(r.id)}>Manage</button></td></tr>)}</tbody></table></div>}
    {list&&list.total>list.limit&&<div className="admin-pagination"><span>Page {list.page} of {Math.ceil(list.total/list.limit)}</span><div><button type="button" className="btn secondary" aria-label="Previous page" disabled={page<=1} onClick={()=>setPage(page-1)}><ChevronLeft size={17}/></button><button type="button" className="btn secondary" aria-label="Next page" disabled={page*list.limit>=list.total} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button></div></div>}
   </section>
   {detail&&<div className="admin-overlay" role="dialog" aria-modal="true" aria-label="Pharmacy features"><div className="admin-drawer">

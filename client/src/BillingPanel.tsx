@@ -1,3 +1,4 @@
+import Loader from './Loader';
 import {useEffect,useState} from 'react';
 import {CreditCard,RefreshCw,ExternalLink,AlertCircle,Check,Clock,ArrowLeftRight} from 'lucide-react';
 import {api} from './api';
@@ -29,7 +30,7 @@ export default function BillingPanel({store}:{store:Store}){
   }catch(e){setError(message(e))}
  }
  async function action(act:'create'|'refresh'|'cancel'|'change-plan',choice?:{tier:TierId;plan:Cycle;amount:number}){setBusy(true);setError('');setNotice('');try{const next=await api<Data>(path+'/'+act,'POST',choice??{});setData(next);if(act==='create')void pay(next);setHistory(await api<Event[]>(path+'/history'));if(act==='change-plan')setNotice('Plan change scheduled for the end of the current billing cycle.');if(act==='refresh')setNotice('Subscription status refreshed.')}catch(e){setError(message(e));try{setData(await api<Data>(path))}catch{/* retain the last known status */}}finally{setBusy(false)}}
- if(loading)return <div className="card loading">Loading subscription…</div>;
+ if(loading)return <Loader label="Loading subscription…"/>;
  if(!data)return <div className="card"><p role="alert">{error||'Subscription details unavailable.'}</p><button className="btn secondary spaced" onClick={load}>Retry</button></div>;
  const {billing:b,config:c,grant}=data,terminal=b&&['cancelled','expired','completed'].includes(b.status),canCreate=c.enabled&&(!b||(terminal&&!b.active)),canCancel=b&&!terminal&&!b.cancelRequested&&!['creating','uncertain'].includes(b.status),live=c.enabled&&b&&!terminal&&!b.cancelRequested&& !['creating','uncertain','created'].includes(b.status),canSwitch=live&&b.canSwitch!==false;
  return <div className="form-stack">

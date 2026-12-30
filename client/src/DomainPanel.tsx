@@ -1,3 +1,4 @@
+import Loader from './Loader';
 import {useEffect,useState,type FormEvent} from 'react';
 import {AlertCircle,Check,Clock,Copy,ExternalLink,Globe,RefreshCw} from 'lucide-react';
 import {api} from './api';
@@ -14,7 +15,7 @@ export default function DomainPanel({store,onActive,onUpgrade}:{store:Store;onAc
  useEffect(()=>{void run(()=>api<Data>(path))},[store.id]);
  const add=(e:FormEvent)=>{e.preventDefault();void run(async()=>{const d=await api<Data>(path,'POST',{domain:value});setValue('');return d})};
  async function copy(v:string){try{await navigator.clipboard.writeText(v);setCopied(v)}catch{setError('Copy the value manually.')}}
- if(!data)return <div className="card">{error?<><p role="alert">{error}</p><button className="btn secondary spaced" disabled={busy} onClick={()=>void run(()=>api<Data>(path))}>Retry</button></>:<p>Loading domain settings…</p>}</div>;
+ if(!data)return <div className="card">{error?<><p role="alert">{error}</p><button className="btn secondary spaced" disabled={busy} onClick={()=>void run(()=>api<Data>(path))}>Retry</button></>:<Loader label="Loading domain settings…"/>}</div>;
  const d=data.domain,step=d?.status==='active'?3:d?.status==='verified'?2:d?1:0;
  return <div className="form-stack">
   {error&&<div className="notice error" role="alert"><AlertCircle size={18}/><span>{error}</span></div>}

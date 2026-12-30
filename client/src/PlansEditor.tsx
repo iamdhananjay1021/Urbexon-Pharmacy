@@ -1,3 +1,4 @@
+import Loader from './Loader';
 import {useEffect,useState,type FormEvent} from 'react';
 import {AlertCircle} from 'lucide-react';
 import {api} from './api';
@@ -25,7 +26,7 @@ export default function PlansEditor({onSaved}:{onSaved:(msg:string)=>void}){
    show(await api<Data>('/admin/plans','PUT',{revision:data.revision,tiers,reason}));setReason('');onSaved('Plans saved. Prices and features are live now.');
   }catch(e){setError(e instanceof Error?e.message:'Something went wrong.')}finally{setBusy(false)}
  }
- if(!data||!draft)return <div className="card">{error?<><p role="alert">{error}</p><button className="btn secondary spaced" onClick={()=>void load()}>Retry</button></>:<p>Loading plans…</p>}</div>;
+ if(!data||!draft)return <div className="card">{error?<><p role="alert">{error}</p><button className="btn secondary spaced" onClick={()=>void load()}>Retry</button></>:<Loader label="Loading plans…"/>}</div>;
  const changed=JSON.stringify(toDraft(data.tiers))!==JSON.stringify(draft);
  return <form className="form-stack" onSubmit={save}>
   {error&&<div className="notice error" role="alert"><AlertCircle size={18}/><span>{error}</span></div>}

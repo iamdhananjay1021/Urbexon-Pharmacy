@@ -1,3 +1,4 @@
+import Loader from './Loader';
 import {useEffect,useState,type FormEvent} from 'react';
 import {AlertCircle,Check,Mail,MapPin,Phone,Printer} from 'lucide-react';
 import {api} from './api';
@@ -57,7 +58,7 @@ export default function Invoices({path,refreshKey}:{path:string;refreshKey:strin
   try{setDraft(await api<Data['details']>(path+'/details','PUT',draft));setSaved(true)}catch(e){setError(message(e))}finally{setBusy(false)}
  }
  const problem=error&&<div className="notice error" role="alert"><AlertCircle size={18}/><span>{error}</span></div>;
- if(!data)return <section className="card">{problem||<p>Loading invoices…</p>}</section>;
+ if(!data)return <section className="card">{problem||<Loader label="Loading invoices…"/>}</section>;
  return <>
   <section className="card"><h2>Invoices</h2><p>One invoice for every payment. Set your details before paying: an issued invoice does not change.</p>
    {problem}

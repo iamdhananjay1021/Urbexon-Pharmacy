@@ -1,3 +1,4 @@
+import Loader from './Loader';
 import {useEffect,useState,type FormEvent} from 'react';
 import {AlertCircle,Lock,MessageCircle,Phone,Plus,Trash2} from 'lucide-react';
 import {api} from './api';
@@ -61,7 +62,7 @@ export default function GrowthPanel({store,onUpgrade}:{store:Store;onUpgrade:()=
   catch(x){setError(errText(x))}finally{setBusy(false)}
  }
  async function act(path:string,method:'POST'|'DELETE'){setBusy(true);setError('');try{await api(base+path,method,method==='POST'?{}:undefined);await load(true)}catch(x){setError(errText(x))}finally{setBusy(false)}}
- if(!data||!draft)return <div className="card">{error?<><p role="alert">{error}</p><button type="button" className="btn secondary spaced" onClick={()=>void load()}>Retry</button></>:<p>Loading…</p>}</div>;
+ if(!data||!draft)return <div className="card">{error?<><p role="alert">{error}</p><button type="button" className="btn secondary spaced" onClick={()=>void load()}>Retry</button></>:<Loader/>}</div>;
  const set=(patch:Partial<Extras>)=>{setDraft({...draft,...patch});setNotice('')};
  const f=data.features;
  const waLink=(a:AlertRow)=>'https://wa.me/91'+a.phone+'?text='+encodeURIComponent(`Hello${a.name?' '+a.name:''}, ${a.medicine} is now available at ${store.profile.name}.`);

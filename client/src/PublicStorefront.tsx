@@ -1,3 +1,5 @@
+import Loader from './Loader';
+import Logo from './Logo';
 import {useEffect,useRef,useState} from 'react';
 import {MapPin,Clock,Search,ArrowRight,Phone,ShieldCheck,Bell,Stethoscope,MessageCircle,Mail,X,Menu,Pill,LayoutGrid,List,ExternalLink,CheckCircle2} from 'lucide-react';
 import {api} from './api';
@@ -78,12 +80,13 @@ export default function PublicStorefront({slug}:{slug:string}){
 
  if(err)return (
   <div className="public-error">
-   <div className="wn-logo dark"><span className="wn-badge">+</span><div><strong>Urbe<span>xon</span></strong><small>PHARMACY</small></div></div>
+   <Logo/>
    <h1>Website unavailable</h1>
    <p>{err}</p>
+   <small>Website service by <a href="https://pharmacy.urbexon.in">Urbexon Pharmacy</a>, managed by Urbexon Software Solutions LLP.</small>
   </div>
  );
- if(!data)return <div className="loading">Loading pharmacy…</div>;
+ if(!data)return <Loader full label="Loading pharmacy…"/>;
 
  const p=data.profile;
  const template:WebsiteTemplate=p.template==='starter'||p.template==='pro'||p.template==='premium'?p.template:'premium';
