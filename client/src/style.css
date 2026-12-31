@@ -2291,6 +2291,17 @@
  .step-count{display:none}
 }
 
+/* Sleek compact notices strip & refined hero typography */
+.sf-notices{padding:8px 0!important;background:#fbfdfc!important;border-bottom:1px solid #e7efeb!important}
+.sf-notices-wrap{gap:10px!important;align-items:center!important}
+.sf-offers{gap:8px!important}
+.sf-offers li{padding:5px 12px!important;border-radius:999px!important;background:#eef6f2!important;border:1px solid #d5e6dd!important;font-size:12px!important;box-shadow:none!important}
+.sf-offers li svg{width:14px!important;height:14px!important;flex:none}
+.sf-offers li strong{font-size:12px!important}
+.sf-offers li small{font-size:11.5px!important}
+.wnx-page .wnx-min-hero{min-height:440px}
+.wnx-page .wnx-min-copy h1{font-weight:700!important}
+
 /* Clean, bright editorial polish for Premium (.wnx-*) storefront — 100% contrast in Sage, Charcoal & Coastal Blue */
 .wnx-page .wnx-min-header{background:rgba(255,255,255,.96);backdrop-filter:blur(12px);border-bottom:1px solid #e2ece6;box-shadow:0 4px 18px rgba(15,43,34,.06)}
 .wnx-page .wnx-min-header-inner{min-height:68px}

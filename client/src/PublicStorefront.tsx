@@ -50,7 +50,7 @@ const DEMO_STORE:PublicData={
   whatsapp:'919876543210',
   email:'care@ozasmedical.example',
   hours:'Mon–Sun · 8:00 AM – 10:30 PM',
-  announcement:'Free blood pressure & sugar check every Sunday · 10 AM to 1 PM.',
+  announcement:'Genuine licensed medicines · Verified pharmacist guidance at our counter.',
   googleReviewUrl:'https://g.page/r/example-pharmacy/review',
   doctors:[
    {name:'Dr. Ankit Sharma',speciality:'General Physician (MBBS, MD)',timing:'Mon–Sat · 9:00 AM – 1:00 PM'},
