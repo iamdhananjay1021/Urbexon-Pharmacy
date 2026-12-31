@@ -50,12 +50,12 @@ const DEMO_STORE:PublicData={
   whatsapp:'919876543210',
   email:'care@ozasmedical.example',
   hours:'Mon–Sun · 8:00 AM – 10:30 PM',
-  announcement:'Free blood pressure check every Sunday from 10 AM to 1 PM.',
+  announcement:'Free blood pressure & sugar check every Sunday · 10 AM to 1 PM.',
   googleReviewUrl:'https://g.page/r/example-pharmacy/review',
   doctors:[
-   {name:'Dr. Ankit Sharma',speciality:'General Physician',timing:'Mon–Sat · 9:00 AM – 1:00 PM'},
-   {name:'Dr. Meera Nair',speciality:'Child Specialist',timing:'Mon–Sat · 5:00 PM – 8:00 PM'},
-   {name:'Dr. R. P. Gupta',speciality:'Diabetologist',timing:'Tue, Thu, Sat · 10:00 AM – 2:00 PM'},
+   {name:'Dr. Ankit Sharma',speciality:'General Physician (MBBS, MD)',timing:'Mon–Sat · 9:00 AM – 1:00 PM'},
+   {name:'Dr. Meera Nair',speciality:'Child Specialist (MD Pediatrics)',timing:'Mon–Sat · 5:00 PM – 8:00 PM'},
+   {name:'Dr. R. P. Gupta',speciality:'Diabetologist & Internal Medicine',timing:'Tue, Thu, Sat · 10:00 AM – 2:00 PM'},
   ],
   licenseNumber:'UP/ALD/20B/2024/004812',
   licenseHolder:'Ozas Healthcare & Pharmacy',
@@ -67,24 +67,29 @@ const DEMO_STORE:PublicData={
   hospital:false,
   theme:'sage',
   template:'premium',
-  about:'Neighbourhood licensed retail pharmacy offering genuine medicines, pharmacist guidance, and everyday healthcare essentials.'
+  about:'A trusted neighbourhood licensed pharmacy offering genuine medicines, pharmacist guidance, cold-chain care, and everyday healthcare essentials.'
  },
  stock:[
-  {id:'d1',medicine:'Paracetamol 650 mg Tablet',manufacturer:'Sample Pharma',generic:'Paracetamol 650 mg',quantity:48,purchasePrice:null,salePrice:null,image:''},
-  {id:'d2',medicine:'Cetirizine 10 mg Tablet',manufacturer:'Sample Labs',generic:'Cetirizine Hydrochloride',quantity:35,purchasePrice:null,salePrice:null,image:''},
-  {id:'d3',medicine:'Pantoprazole 40 mg Tablet',manufacturer:'Sample Health',generic:'Pantoprazole Sodium',quantity:22,purchasePrice:null,salePrice:null,image:''},
-  {id:'d4',medicine:'ORS Electrolyte Sachet',manufacturer:'Sample Care',generic:'Oral Rehydration Salts',quantity:60,purchasePrice:null,salePrice:null,image:''},
-  {id:'d5',medicine:'Cough Relief Syrup 100 ml',manufacturer:'Sample Formulations',generic:'Dextromethorphan + CPM',quantity:14,purchasePrice:null,salePrice:null,image:''},
-  {id:'d6',medicine:'Antacid Mint Suspension',manufacturer:'Sample Remedies',generic:'Aluminium & Magnesium Hydroxide',quantity:18,purchasePrice:null,salePrice:null,image:''},
-  {id:'d7',medicine:'Calcium + Vitamin D3 Tablet',manufacturer:'Sample Wellness',generic:'Calcium Carbonate 500 mg',quantity:26,purchasePrice:null,salePrice:null,image:''},
-  {id:'d8',medicine:'Digital Thermometer',manufacturer:'Sample Devices',generic:'Fever Monitoring Device',quantity:0,purchasePrice:null,salePrice:null,image:''},
+  {id:'d1',medicine:'Paracetamol 650 mg Tablet',category:'Tablets',manufacturer:'Urbex Labs',generic:'Paracetamol 650 mg',batch:'PX2408',expiry:'2028-06',mrp:34,quantity:48,purchasePrice:null,salePrice:null,image:''},
+  {id:'d2',medicine:'Cetirizine 10 mg Tablet',category:'Tablets',manufacturer:'CoreHealth Pharma',generic:'Cetirizine Hydrochloride',batch:'CT2411',expiry:'2027-11',mrp:22,quantity:35,purchasePrice:null,salePrice:null,image:''},
+  {id:'d3',medicine:'Pantoprazole 40 mg Capsule',category:'Capsules',manufacturer:'DigestWell Labs',generic:'Pantoprazole Sodium',batch:'PT2501',expiry:'2028-02',mrp:118,quantity:26,purchasePrice:null,salePrice:null,image:''},
+  {id:'d4',medicine:'Amoxicillin + Clavulanate 625',category:'Tablets',manufacturer:'MedAxis Pharma',generic:'Amoxycillin & Potassium Clavulanate',batch:'AM2412',expiry:'2027-08',mrp:204,quantity:19,purchasePrice:null,salePrice:null,image:''},
+  {id:'d5',medicine:'ORS Electrolyte Sachet',category:'ORS & Care',manufacturer:'HydraCare India',generic:'Oral Rehydration Salts (WHO)',batch:'OR2502',expiry:'2028-09',mrp:24,quantity:72,purchasePrice:null,salePrice:null,image:''},
+  {id:'d6',medicine:'Cough Relief Syrup 100 ml',category:'Syrups & Gels',manufacturer:'PureCare Remedies',generic:'Dextromethorphan + CPM',batch:'CR2410',expiry:'2027-10',mrp:112,quantity:14,purchasePrice:null,salePrice:null,image:''},
+  {id:'d7',medicine:'Antacid Mint Suspension 200 ml',category:'Syrups & Gels',manufacturer:'PureCare Remedies',generic:'Aluminium & Magnesium Hydroxide',batch:'AN2503',expiry:'2028-04',mrp:138,quantity:18,purchasePrice:null,salePrice:null,image:''},
+  {id:'d8',medicine:'Calcium + Vitamin D3 Tablet',category:'Vitamins',manufacturer:'WellLife Nutrition',generic:'Calcium Carbonate 500 mg + Vit D3',batch:'CV2409',expiry:'2028-01',mrp:165,quantity:30,purchasePrice:null,salePrice:null,image:''},
+  {id:'d9',medicine:'Multivitamin + Zinc Capsule',category:'Vitamins',manufacturer:'WellLife Nutrition',generic:'Essential Vitamins & Minerals',batch:'MV2501',expiry:'2028-07',mrp:195,quantity:24,purchasePrice:null,salePrice:null,image:''},
+  {id:'d10',medicine:'Glucose Test Strips (50s)',category:'Diabetes Care',manufacturer:'GlucoTrack Devices',generic:'Blood Glucose Monitoring Strips',batch:'GT2502',expiry:'2027-12',mrp:840,quantity:9,purchasePrice:null,salePrice:null,image:''},
+  {id:'d11',medicine:'Antiseptic Liquid 100 ml',category:'First Aid',manufacturer:'SafeAid Healthcare',generic:'Chloroxylenol Solution',batch:'SA2407',expiry:'2029-01',mrp:78,quantity:0,purchasePrice:null,salePrice:null,image:''},
+  {id:'d12',medicine:'Digital Thermometer',category:'First Aid',manufacturer:'GlucoTrack Devices',generic:'Fever Monitoring Device',batch:'DT2501',expiry:'2030-01',mrp:249,quantity:0,purchasePrice:null,salePrice:null,image:''},
  ],
  stockUpdatedAt:new Date().toISOString(),
  publishedAt:new Date().toISOString(),
  features:{report:false,alerts:true,qr:true},
  offers:[
-  {title:'Free BP check',detail:'Every Sunday, 10 AM – 1 PM'},
-  {title:'WhatsApp enquiries',detail:'Check stock before visiting the counter'},
+  {title:'Free BP & sugar check',detail:'Every Sunday, 10 AM – 1 PM'},
+  {title:'Fast WhatsApp enquiry',detail:'Confirm availability before visiting'},
+  {title:'Genuine licensed stock',detail:'Direct pharmacy counter guidance'},
  ],
  timing:{openTime:'08:00',closeTime:'22:30',closedDays:[],closedUntil:'',closedNote:''}
 };
@@ -150,9 +155,13 @@ export default function PublicStorefront({slug}:{slug:string}){
  );
  if(!data)return <Loader full label="Loading pharmacy…"/>;
 
- const p=data.profile;
- const previewParam=new URLSearchParams(window.location.search).get('preview');
+ const pRaw=data.profile;
+ const sp=new URLSearchParams(window.location.search);
+ const previewParam=sp.get('preview');
+ const themeParam=sp.get('theme');
  const previewTemplate:WebsiteTemplate|null=previewParam==='starter'||previewParam==='pro'||previewParam==='premium'?previewParam:null;
+ const previewTheme:'sage'|'ink'|'blue'|null=themeParam==='sage'||themeParam==='ink'||themeParam==='blue'?themeParam:null;
+ const p=previewTheme?{...pRaw,theme:previewTheme}:pRaw;
  const template:WebsiteTemplate=previewTemplate??(p.template==='starter'||p.template==='pro'||p.template==='premium'?p.template:'premium');
  const bannerUrl=p.bannerImage||'/default-hero-banner.jpg';
  const isFresh=fresh(data.stockUpdatedAt);

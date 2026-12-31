@@ -19,11 +19,12 @@ export default function LandingPage({onLogin,onSignup}:Props){
  const [help,setHelp]=useState(false);
  const [ctaOpen,setCtaOpen]=useState(false);
  const [demoTier,setDemoTier]=useState<TierId|null>(null);
+ const [demoTheme,setDemoTheme]=useState<'sage'|'ink'|'blue'>('sage');
  const [demoDevice,setDemoDevice]=useState<'desktop'|'mobile'>('desktop');
  const tiers=currentTiers();
  const lowestMonthly=tiers.length?Math.min(...tiers.map(t=>t.monthly)):0;
- const demoUrl=(tier?:TierId)=>tier?'/p/demo?preview='+tier:'/p/demo?preview=premium';
- const demoFrameUrl=(tier:TierId)=>'/p/demo?preview='+tier;
+ const demoUrl=(tier?:TierId)=>tier?`/p/demo?preview=${tier}&theme=${demoTheme}`:`/p/demo?preview=premium&theme=${demoTheme}`;
+ const demoFrameUrl=(tier:TierId)=>`/p/demo?preview=${tier}&theme=${demoTheme}`;
  const activeDemoTier=tiers.find(t=>t.id===demoTier)??tiers[tiers.length-1]??null;
 
  const openDemo=(tier:TierId='premium')=>{
@@ -239,6 +240,9 @@ export default function LandingPage({onLogin,onSignup}:Props){
        </button>)}
       </div>
       <div className="lp-demo-tools">
+       <div className="lp-demo-swatches" role="group" aria-label="Colour theme">
+        {([['sage','#1f9d74','Sage'],['ink','#3c4f5f','Charcoal'],['blue','#2874b5','Coastal blue']] as const).map(([id,hex,label])=><button key={id} type="button" title={label} aria-label={label+' theme'} aria-pressed={demoTheme===id} className={demoTheme===id?'active':''} style={{background:hex}} onClick={()=>setDemoTheme(id)}/>)}
+       </div>
        <div className="lp-demo-devices" role="group" aria-label="Preview size">
         <button type="button" aria-pressed={demoDevice==='desktop'} onClick={()=>setDemoDevice('desktop')} title="Desktop preview"><Monitor size={15}/></button>
         <button type="button" aria-pressed={demoDevice==='mobile'} onClick={()=>setDemoDevice('mobile')} title="Mobile preview"><Smartphone size={15}/></button>
@@ -249,7 +253,7 @@ export default function LandingPage({onLogin,onSignup}:Props){
      </header>
      <div className={'lp-demo-stage '+demoDevice}>
       <div className="lp-demo-frame-wrap">
-       <iframe key={demoTier} title={activeDemoTier.name+' live website demo'} src={demoFrameUrl(demoTier)} className="lp-demo-frame"/>
+       <iframe key={demoTier+':'+demoTheme} title={activeDemoTier.name+' live website demo'} src={demoFrameUrl(demoTier)} className="lp-demo-frame"/>
       </div>
      </div>
      <footer className="lp-demo-bottom">

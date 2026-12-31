@@ -2113,6 +2113,9 @@
 .lp-demo-tabs button:hover{background:rgba(255,255,255,.16)}
 .lp-demo-tabs button.active{background:#fff;color:#0f4032;border-color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.18)}
 .lp-demo-tools{display:flex;align-items:center;gap:8px;margin-left:auto}
+.lp-demo-swatches{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.12)}
+.lp-demo-swatches button{width:18px;height:18px;border-radius:50%;border:2px solid rgba(255,255,255,.5);cursor:pointer;padding:0;transition:transform .12s,border-color .12s}
+.lp-demo-swatches button.active{transform:scale(1.18);border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
 .lp-demo-devices{display:inline-flex;background:rgba(255,255,255,.12);border-radius:10px;padding:3px}
 .lp-demo-devices button{border:0;background:transparent;color:#d6ebe1;width:30px;height:28px;border-radius:7px;display:grid;place-items:center;cursor:pointer}
 .lp-demo-devices button[aria-pressed="true"]{background:#fff;color:#0f4032}
