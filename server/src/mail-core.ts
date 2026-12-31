@@ -81,3 +81,13 @@ export const otpMail=(brand:Brand,name:string,code:string,minutes=10)=>layout(br
  ],
  note:`This code expires in ${minutes} minutes. Do not share it with anyone. If you did not try to sign up, you can safely ignore this email.`
 });
+
+export const reminderMail=(brand:Brand,name:string,opts:{subject:string;title:string;lines:string[];ctaLabel?:string;ctaUrl?:string;note?:string})=>layout(brand,{
+ subject:opts.subject.slice(0,140),
+ preview:opts.lines[0]?.slice(0,120)??opts.title,
+ title:opts.title.slice(0,100),
+ name,
+ lines:opts.lines.slice(0,6),
+ ...(opts.ctaLabel&&opts.ctaUrl?{button:{label:opts.ctaLabel,url:opts.ctaUrl}}:{}),
+ note:opts.note??'You are receiving this email as a registered Urbexon Pharmacy store owner.'
+});

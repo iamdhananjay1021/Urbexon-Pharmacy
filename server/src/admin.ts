@@ -2,6 +2,8 @@ import {Router,type Request,type Response,type NextFunction} from 'express';
 import mongoose from 'mongoose';
 import {z} from 'zod';
 import {User,Session,Store,Billing,BillingAudit,Callback,PlanSettings,Invoice,Visit,StockAlert} from './models.js';
+import {brand,mailReady,sendMail} from './mail.js';
+import {reminderMail} from './mail-core.js';
 import {getPlanSettings,savePlanSettings} from './plans.js';
 import {automaticDomains,detachDomain} from './custom-domain.js';
 import {effectiveStoreState,escapeRegex,isAdmin,revisionFilter} from './admin-core.js';
@@ -69,8 +71,11 @@ admin.post('/stores/:id/moderation',async(req,res)=>{
  if(!result.modifiedCount)throw fail(409,'Store changed. Refresh before continuing.');res.json({ok:true});
 });
 admin.get('/callbacks',async(req,res)=>{
- const {page,q,status}=pagination.extend({status:z.enum(['all','new','contacted']).default('all')}).parse(req.query);
- const match:Record<string,unknown>={};if(status!=='all')match.status=status;if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{name:regex},{phone:regex}]}
+ const {page,q,status}=pagination.extend({status:z.enum(['all','new','contacted','domain_orders']).default('all')}).parse(req.query);
+ const match:Record<string,unknown>={};
+ if(status==='domain_orders')match.name=/^\[Domain /i;
+ else if(status!=='all')match.status=status;
+ if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{name:regex},{phone:regex}]}
  const [total,rows]=await Promise.all([Callback.countDocuments(match),Callback.find(match).sort({requestedAt:-1,_id:-1}).skip((page-1)*limit).limit(limit).lean()]);
  res.json({items:rows.map(c=>({id:String(c._id),name:c.name,phone:c.phone,status:c.status,requestedAt:c.requestedAt,handledBy:c.handledBy,handledAt:c.handledAt})),total,page,limit});
 });
@@ -202,6 +207,115 @@ admin.get('/export/:kind',async(req,res)=>{
  res.setHeader('Content-Type','text/csv; charset=utf-8');
  res.setHeader('Content-Disposition',`attachment; filename="urbexon-${kind}-${new Date().toISOString().slice(0,10)}.csv"`);
  res.send(csv);
+});
+admin.get('/analytics',async(_req,res)=>{
+ const now=new Date(),soon=new Date(now.getTime()+7*86400000),staleCut=new Date(now.getTime()-7*86400000);
+ const months:string[]=[];
+ for(let i=5;i>=0;i--){
+  const d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-i,1));
+  months.push(d.toISOString().slice(0,7));
+ }
+ const startCut=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-5,1));
+ const [invAgg,activeBillings,storeTiers,expiringCount,staleCount]=await Promise.all([
+  Invoice.aggregate([
+   {$match:{fy:/^\d/,issuedAt:{$gte:startCut}}},
+   {$group:{_id:{$dateToString:{format:'%Y-%m',date:'$issuedAt',timezone:'Asia/Kolkata'}},total:{$sum:'$data.total'},count:{$sum:1}}}
+  ]),
+  Billing.find({paidUntil:{$gt:now}}).select('tier plan amount').lean() as Promise<any[]>,
+  Store.aggregate([{$group:{_id:{$ifNull:['$profile.template','premium']},count:{$sum:1}}}]),
+  Billing.countDocuments({paidUntil:{$gt:now,$lte:soon}}),
+  Store.countDocuments({published:{$ne:null},$or:[{'published.stockUpdatedAt':null},{'published.stockUpdatedAt':{$lt:staleCut}}]})
+ ]);
+ const invMap=new Map<string,{total:number;count:number}>();
+ for(const r of invAgg)invMap.set(String(r._id),{total:Number(r.total)||0,count:Number(r.count)||0});
+ const monthlyRevenue=months.map(m=>{
+  const [y,mo]=m.split('-').map(Number);
+  const label=new Date(Date.UTC(y!,mo!-1,1)).toLocaleDateString('en-IN',{month:'short',year:'2-digit',timeZone:'UTC'});
+  const hit=invMap.get(m);
+  return {month:m,label,revenuePaise:hit?.total??0,invoices:hit?.count??0};
+ });
+ let mrrPaise=0;
+ const paidPlanSplit:Record<string,number>={starter:0,pro:0,premium:0};
+ for(const b of activeBillings){
+  const amt=Number(b.amount)||0;
+  mrrPaise+=b.plan==='annual'?Math.round(amt/12):amt;
+  const t=String(b.tier??'starter');
+  if(t in paidPlanSplit)paidPlanSplit[t]=(paidPlanSplit[t]??0)+1;
+ }
+ const storePlanSplit:Record<string,number>={starter:0,pro:0,premium:0};
+ for(const r of storeTiers){
+  const t=String(r._id);
+  if(t in storePlanSplit)storePlanSplit[t]=Number(r.count)||0;
+ }
+ res.json({monthlyRevenue,mrrPaise,activePaid:activeBillings.length,paidPlanSplit,storePlanSplit,expiringCount,staleCount,mailReady:mailReady()});
+});
+const reminderInput=z.object({
+ audience:z.enum(['expiring','stale_stock','all_owners','single']),
+ storeId:z.string().regex(/^[0-9a-f]{24}$/i).optional(),
+ subject:z.string().trim().max(140).optional(),
+ message:z.string().trim().max(1000).optional()
+}).strict();
+admin.post('/reminders/send',async(req,res)=>{
+ if(!mailReady())throw fail(503,'Email service is not configured yet (set RESEND_API_KEY and MAIL_FROM).');
+ const {audience,storeId,subject,message}=reminderInput.parse(req.body);
+ const now=new Date(),soon=new Date(now.getTime()+7*86400000),staleCut=new Date(now.getTime()-7*86400000);
+ const origin=(process.env.APP_ORIGIN??'https://pharmacy.urbexon.in').trim().replace(/\/+$/,'');
+ const br=brand(origin);
+ type Target={email:string;name:string;storeName:string;storeId?:string;paidUntil?:Date|null};
+ let targets:Target[]=[];
+ if(audience==='single'){
+  if(!storeId)throw fail(400,'Store ID is required for single reminder.');
+  const s=await Store.findById(storeId).select('owner profile.name').lean() as any;
+  if(!s)throw fail(404,'Store not found.');
+  const u=await User.findOne({_id:s.owner,disabledAt:null}).select('name email').lean() as any;
+  if(!u?.email)throw fail(404,'Active owner email not found.');
+  targets=[{email:u.email,name:u.name??'',storeName:s.profile?.name??'your pharmacy',storeId:String(s._id)}];
+ }else if(audience==='expiring'){
+  const rows=await Billing.find({paidUntil:{$gt:now,$lte:soon}}).limit(100).lean() as any[];
+  const storeIds=rows.map(r=>r.storeId),ownerIds=rows.map(r=>r.owner);
+  const [stores,owners]=await Promise.all([
+   Store.find({_id:{$in:storeIds}}).select('profile.name').lean() as Promise<any[]>,
+   User.find({_id:{$in:ownerIds},disabledAt:null}).select('name email').lean() as Promise<any[]>
+  ]);
+  const sMap=new Map(stores.map(s=>[String(s._id),s.profile?.name??'your pharmacy']));
+  const oMap=new Map(owners.map(o=>[String(o._id),o]));
+  targets=rows.map(r=>{const o=oMap.get(String(r.owner));return o?.email?{email:o.email,name:o.name??'',storeName:sMap.get(String(r.storeId))??'your pharmacy',storeId:String(r.storeId),paidUntil:r.paidUntil}:null}).filter(Boolean) as Target[];
+ }else if(audience==='stale_stock'){
+  const rows=await Store.find({published:{$ne:null},$or:[{'published.stockUpdatedAt':null},{'published.stockUpdatedAt':{$lt:staleCut}}]}).select('owner profile.name').limit(100).lean() as any[];
+  const owners=await User.find({_id:{$in:rows.map(r=>r.owner)},disabledAt:null}).select('name email').lean() as any[];
+  const oMap=new Map(owners.map(o=>[String(o._id),o]));
+  targets=rows.map(r=>{const o=oMap.get(String(r.owner));return o?.email?{email:o.email,name:o.name??'',storeName:r.profile?.name??'your pharmacy',storeId:String(r._id)}:null}).filter(Boolean) as Target[];
+ }else{
+  const owners=await User.find({role:{$ne:'superadmin'},disabledAt:null}).select('name email').limit(100).lean() as any[];
+  targets=owners.filter(o=>o.email).map(o=>({email:o.email,name:o.name??'',storeName:'your pharmacy'}));
+ }
+ const seen=new Set<string>();
+ const unique=targets.filter(t=>{const k=t.email.toLowerCase();if(seen.has(k))return false;seen.add(k);return true}).slice(0,100);
+ const skipped=targets.length-unique.length;
+ let sent=0,failed=0;
+ for(const t of unique){
+  const defaultSub=audience==='expiring'?`Renewal reminder for ${t.storeName} — Urbexon Pharmacy`:audience==='stale_stock'?`Please update medicine stock for ${t.storeName}`:`Update from Urbexon Pharmacy`;
+  const defaultLines=audience==='expiring'?[
+   `Your subscription for ${t.storeName} is expiring soon${t.paidUntil?' ('+new Date(t.paidUntil).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'})+')':''}.`,
+   'Renew before expiry to keep your pharmacy website and live stock uninterrupted.'
+  ]:audience==='stale_stock'?[
+   `The medicine stock list for ${t.storeName} has not been refreshed in over 7 days.`,
+   'Keeping stock updated builds trust with customers and supports compliance.'
+  ]:[message||'Hello from Urbexon Pharmacy! Visit your dashboard to keep your store details and medicine stock up to date.'];
+  const mailOpts={
+   subject:(subject&&subject.length>=3)?subject:defaultSub,
+   title:audience==='expiring'?'Subscription renewal reminder':audience==='stale_stock'?'Update your medicine stock':(subject||'Update from Urbexon Pharmacy'),
+   lines:message?[message]:defaultLines,
+   ctaLabel:audience==='expiring'?'Renew subscription':audience==='stale_stock'?'Update stock now':'Open dashboard',
+   ctaUrl:origin+'/'+(t.storeId?`?tab=${encodeURIComponent(audience==='stale_stock'?'Medicine stock':'Subscription')}&store=${encodeURIComponent(t.storeId)}`:'')
+  };
+  const ok=await sendMail({name:t.name,email:t.email},reminderMail(br,t.name,mailOpts));
+  if(ok)sent++;else failed++;
+ }
+ if(audience==='single'&&storeId&&sent>0){
+  await Store.updateOne({_id:new mongoose.Types.ObjectId(storeId)},{$push:{adminEvents:{$each:[event(res,'reminder_sent',subject||'Admin reminder email','none','sent')],$slice:-500}}});
+ }
+ res.json({ok:true,sent,failed,skipped,total:unique.length});
 });
 admin.get('/audit',async(req,res)=>{
  const {page,q}=pagination.parse(req.query);const match=q?{action:new RegExp(escapeRegex(q),'i')}:{};

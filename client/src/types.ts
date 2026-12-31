@@ -1,9 +1,10 @@
+export type Doctor={name:string;speciality:string;timing:string};
 export type WebsiteTemplate='starter'|'pro'|'premium';
-export type Profile={name:string;slug:string;address:string;phone:string;whatsapp?:string;email?:string;hours?:string;announcement?:string;licenseNumber:string;licenseHolder:string;pharmacist:string;registration:string;photo:string;logo?:string;bannerImage?:string;photoConsent:boolean;hospital:boolean;theme:'sage'|'ink'|'blue';template?:WebsiteTemplate;about:string};
+export type Profile={name:string;slug:string;address:string;phone:string;whatsapp?:string;email?:string;hours?:string;announcement?:string;googleReviewUrl?:string;doctors?:Doctor[];licenseNumber:string;licenseHolder:string;pharmacist:string;registration:string;photo:string;logo?:string;bannerImage?:string;photoConsent:boolean;hospital:boolean;theme:'sage'|'ink'|'blue';template?:WebsiteTemplate;about:string};
 export type Stock={id:string;medicine:string;manufacturer:string;generic:string;quantity:number;purchasePrice:number|null;salePrice:number|null;image?:string};
 export type Store={id:string;profile:Profile;stock:Stock[];stockUpdatedAt:string|null;publishedAt:string|null;published:boolean;moderation:'active'|'suspended';moderationReason:string;review:'pending'|'reviewed'|'needs_changes';reviewReason:string;customDomain?:string|null;version:number};
 export type User={name:string;email:string;role:'owner'|'superadmin'};
-export const emptyProfile=(name='',slug=''):Profile=>({name,slug,address:'',phone:'',whatsapp:'',email:'',hours:'',announcement:'',licenseNumber:'',licenseHolder:'',pharmacist:'',registration:'',photo:'',logo:'',bannerImage:'',photoConsent:false,hospital:false,theme:'sage',template:'premium',about:''});
+export const emptyProfile=(name='',slug=''):Profile=>({name,slug,address:'',phone:'',whatsapp:'',email:'',hours:'',announcement:'',googleReviewUrl:'',doctors:[],licenseNumber:'',licenseHolder:'',pharmacist:'',registration:'',photo:'',logo:'',bannerImage:'',photoConsent:false,hospital:false,theme:'sage',template:'premium',about:''});
 export const emptyStock=():Stock=>({id:crypto.randomUUID(),medicine:'',manufacturer:'',generic:'',quantity:0,purchasePrice:null,salePrice:null,image:''});
 export function slugify(s:string){return s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48).replace(/-$/,'')}
 export const dateLabel=(s:string|null)=>s?new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(s)):'Not updated';

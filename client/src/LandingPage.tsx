@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {ArrowRight,ExternalLink,ShieldCheck,MessageCircle,QrCode,Globe,Check,Menu,X,Languages,FileSpreadsheet,PhoneCall,Sparkles,Eye,Monitor,Smartphone} from 'lucide-react';
+import {ArrowRight,ExternalLink,ShieldCheck,MessageCircle,QrCode,Globe,Check,Menu,X,Languages,FileSpreadsheet,PhoneCall,Sparkles,Eye,Monitor,Smartphone,Star,Stethoscope,Contact,Image as ImageIcon} from 'lucide-react';
 
 import {HelpBar,HelpDialog} from './HelpDesk';
 import Logo from './Logo';
@@ -105,6 +105,10 @@ export default function LandingPage({onLogin,onSignup}:Props){
       <article className="lp-feat"><span className="lp-feat-ic"><Languages size={20}/></span><h3>English &amp; Hindi Toggle</h3><p>Premium storefronts include a 1-tap EN / हिं language switcher so local customers can browse effortlessly.</p></article>
       <article className="lp-feat"><span className="lp-feat-ic"><QrCode size={20}/></span><h3>QR Code &amp; A4 Poster</h3><p>Download your store QR code or print a ready-to-display A4 shop counter poster with your licence details.</p></article>
       <article className="lp-feat"><span className="lp-feat-ic"><Globe size={20}/></span><h3>Live Google Map &amp; SEO</h3><p>Automatic store map directions, WhatsApp share preview tags, opening hours, and announcement banners.</p></article>
+      <article className="lp-feat"><span className="lp-feat-ic"><ImageIcon size={20}/></span><h3>WhatsApp Status Poster Studio</h3><p>1-click 1080×1920 posters auto-filled with your store name, licence, address, and timings for health camps &amp; festivals.</p></article>
+      <article className="lp-feat"><span className="lp-feat-ic"><Contact size={20}/></span><h3>Save Contact &amp; Rx WhatsApp</h3><p>Visitors save your number in 1 tap (.vcf card) or check prescription availability directly on WhatsApp.</p></article>
+      <article className="lp-feat"><span className="lp-feat-ic"><Star size={20}/></span><h3>Google Review Booster</h3><p>Add your Google Business review link so happy customers can rate your store in a single tap.</p></article>
+      <article className="lp-feat"><span className="lp-feat-ic"><Stethoscope size={20}/></span><h3>Nearby Doctors Directory</h3><p>Display up to 6 nearby doctors and clinic timings right on your website to build local patient trust.</p></article>
      </div>
     </div>
    </section>

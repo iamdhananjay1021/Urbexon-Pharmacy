@@ -5,6 +5,7 @@ import {MapPin,Clock,Search,ArrowRight,Phone,ShieldCheck,Bell,Stethoscope,Messag
 import {api} from './api';
 import {CategoryTiles,StoreFooter,StoreMenu} from './StorefrontParts';
 import {AlertDialog,StoreNotices,track,useVisitTracking,type Offer} from './StoreExtras';
+import {DoctorsDirectory,StoreActionStrip} from './StoreExtrasBar';
 import type {Timing} from './openStatus';
 import {dateLabel,fresh,type Profile,type Stock,type WebsiteTemplate} from './types';
 
@@ -49,6 +50,12 @@ const DEMO_STORE:PublicData={
   email:'care@ozasmedical.example',
   hours:'Mon–Sun · 8:00 AM – 10:30 PM',
   announcement:'Free blood pressure check every Sunday from 10 AM to 1 PM.',
+  googleReviewUrl:'https://g.page/r/example-pharmacy/review',
+  doctors:[
+   {name:'Dr. Ankit Sharma',speciality:'General Physician',timing:'Mon–Sat · 9:00 AM – 1:00 PM'},
+   {name:'Dr. Meera Nair',speciality:'Child Specialist',timing:'Mon–Sat · 5:00 PM – 8:00 PM'},
+   {name:'Dr. R. P. Gupta',speciality:'Diabetologist',timing:'Tue, Thu, Sat · 10:00 AM – 2:00 PM'},
+  ],
   licenseNumber:'UP/ALD/20B/2024/004812',
   licenseHolder:'Ozas Healthcare & Pharmacy',
   pharmacist:'R. K. Verma, B.Pharm',
@@ -339,6 +346,8 @@ export default function PublicStorefront({slug}:{slug:string}){
      </section>
     </main>
 
+    <DoctorsDirectory doctors={p.doctors}/>
+    <StoreActionStrip p={p}/>
     <StoreFooter qr={true} id="contact" p={p} links={simpleLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit="Website by Urbexon"/>
     <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={simpleLinks} p={p} phoneTel={phoneTel} wa={generalWa}/>
     {detailModal}
@@ -510,6 +519,8 @@ export default function PublicStorefront({slug}:{slug:string}){
      </div>
     </section>
 
+    <DoctorsDirectory doctors={p.doctors}/>
+    <StoreActionStrip p={p}/>
     <StoreFooter qr={true} p={p} links={proLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit={<>Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></>}/>
     <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={proLinks} p={p} phoneTel={phoneTel} wa={generalWa}/>
     {detailModal}
@@ -775,6 +786,8 @@ export default function PublicStorefront({slug}:{slug:string}){
     </div>
    </section>
 
+   <DoctorsDirectory doctors={p.doctors} lang={lang}/>
+   <StoreActionStrip p={p} lang={lang}/>
    <StoreFooter qr={true} p={p} links={navLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} lang={lang}/>
    <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={navLinks} p={p} phoneTel={phoneTel} wa={generalWa} lang={lang} onLang={()=>setLang(l=>l==='en'?'hi':'en')}/>
 
