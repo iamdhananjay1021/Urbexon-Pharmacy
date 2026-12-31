@@ -26,7 +26,7 @@ const current_=(b:any)=>b&&sameMode(b)?b:null;
 export function assertBillingConfig(){if((enabled||billingRequired)&&!ready)throw new Error('Billing enabled/required but Razorpay secrets are missing.');if(billingRequired&&!enabled)throw new Error('Enable billing before requiring payment.');if(enabled&&process.env.NODE_ENV==='production'&&!keyId.startsWith('rzp_live_')&&process.env.ALLOW_RAZORPAY_TEST_IN_PRODUCTION!=='true')throw new Error('Production billing requires live credentials. Override only for isolated staging.')}
 export const billingConfig=async()=>({enabled:ready,required:billingRequired,testMode:testKeys,keyId:ready?keyId:null,graceDays:billingGraceDays,autoUnpublish:billingAutoUnpublish,gstPercent,tiers:await publicTiers()});
 type Remote={id:string;plan_id:string;status:string;paid_count:number;current_end:number|null;quantity:number;short_url?:string|null;payment_method?:unknown;notes?:Record<string,string>};
-const remoteSchema=z.object({id:z.string().regex(/^sub_[A-Za-z0-9]+$/),plan_id:z.string(),status:z.string().refine(x=>knownStatuses.has(x)&&!['creating','uncertain'].includes(x)),paid_count:z.number().int().nonnegative(),current_end:z.number().int().positive().nullable().optional().transform(x=>x??null),quantity:z.number().int().positive(),short_url:z.string().nullable().optional(),notes:z.record(z.string()).optional()}).passthrough();
+const remoteSchema=z.object({id:z.string().regex(/^sub_[A-Za-z0-9]+$/),plan_id:z.string(),status:z.string().refine(x=>knownStatuses.has(x)&&!['creating','uncertain'].includes(x)),paid_count:z.number().int().nonnegative(),current_end:z.number().int().positive().nullable().optional().transform(x=>x??null),quantity:z.number().int().positive(),short_url:z.string().nullable().optional(),notes:z.record(z.string(),z.string()).optional()}).passthrough();
 async function provider<T=unknown>(path:string,method='GET',body?:unknown):Promise<T>{
  if(!ready)throw fail(503,'Subscription billing is not configured.');
  let r:globalThis.Response;
@@ -46,7 +46,7 @@ const activeGrant=(grant:any)=>{const g=grantOf(grant);return g&&subscriptionAcc
 const respond=async(b:any,storeId:unknown)=>{const st=await Store.findById(storeId).select('grant profile.template').lean() as any;return {config:await billingConfig(),billing:summary(current_(b)),grant:activeGrant(st?.grant),storeTemplate:st?.profile?.template??null}};
 const highest=(tiers:TierId[]):TierId|null=>tiers.sort((a,b)=>tierIds.indexOf(b)-tierIds.indexOf(a))[0]??null;
 /** The best plan a pharmacy holds now, from its subscription or a free grant. */
-async function entitlement(storeId:unknown){
+async function entitlement(storeId:any){
  const [b,s]=await Promise.all([Billing.findOne({storeId}).lean() as Promise<any>,Store.findById(storeId).select('grant').lean() as Promise<any>]);
  // Subscriptions sold before separate plans existed included every design, so they count as Premium.
  const sources:{tier:TierId;until:Date|null}[]=current_(b)?[{tier:isTier(b.tier)?b.tier:'premium',until:b.paidUntil??null}]:[];

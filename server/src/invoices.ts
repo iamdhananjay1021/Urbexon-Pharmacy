@@ -92,7 +92,7 @@ export async function ensureInvoices(b:any){
   }
  }catch(e:any){console.error('Invoice could not be issued.',e?.message)}
 }
-export const invoicesOf=async(storeId:unknown,test:boolean)=>(await Invoice.find({storeId,fy:test?/^T/:/^\d/}).sort({issuedAt:-1,seq:-1}).limit(120).lean()).map((i:any)=>({number:i.number,issuedAt:i.issuedAt,emailedAt:i.emailedAt??null,...i.data}));
+export const invoicesOf=async(storeId:any,test:boolean)=>(await Invoice.find({storeId,fy:test?/^T/:/^\d/}).sort({issuedAt:-1,seq:-1}).limit(120).lean()).map((i:any)=>({number:i.number,issuedAt:i.issuedAt,emailedAt:i.emailedAt??null,...i.data}));
 
 export async function resendInvoiceEmail(req:Request,res:Response){
  const id=String(req.params.id),number=decodeURIComponent(String(req.params.number??''));

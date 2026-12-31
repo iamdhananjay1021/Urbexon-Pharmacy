@@ -68,7 +68,7 @@ async function report(store:any){
  return {days:days.map(day=>({day,views:byDay.get(day)?.views??0})),totals,top:[...medicines].filter(([id])=>names.has(id)).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([id,views])=>({medicine:names.get(id)!,views}))};
 }
 const asAlert=(a:any)=>({id:String(a._id),medicine:a.medicine,name:a.name,phone:a.phone,status:a.status,createdAt:a.createdAt});
-const alertsOf=async(storeId:unknown)=>(await StockAlert.find({storeId}).sort({status:-1,createdAt:-1}).limit(200).lean()).map(asAlert);
+const alertsOf=async(storeId:any)=>(await StockAlert.find({storeId}).sort({status:-1,createdAt:-1}).limit(200).lean()).map(asAlert);
 const idParam=(v:unknown)=>{const id=String(v);if(!/^[0-9a-f]{24}$/i.test(id))throw fail(404,'Record not found.');return new mongoose.Types.ObjectId(id)};
 
 /* ---------- pharmacy owner ---------- */
