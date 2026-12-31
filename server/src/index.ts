@@ -107,9 +107,8 @@ app.post('/api/auth/register',authLimit,async(req,res)=>{
  const code=String(randomInt(100000,1000000));
  const expiresAt=new Date(Date.now()+10*60_000);
  await EmailOtp.findOneAndUpdate({email:p.email},{$set:{name:p.name,passwordHash,codeHash:digest(code),attempts:0,expiresAt}},{upsert:true,new:true});
- const sent=await sendMail({name:p.name,email:p.email},otpMail(brand(origin),p.name,code,10));
- if(!sent)throw fail(502,'Could not send verification code. Please try again in a moment.');
- res.json({otpRequired:true,email:p.email,message:'A 6-digit verification code has been sent to '+p.email});
+ res.json({otpRequired:true,email:p.email,message:'A 6-digit verification code is on its way to '+p.email});
+ void sendMail({name:p.name,email:p.email},otpMail(brand(origin),p.name,code,10)).then(ok=>{if(!ok)console.error('OTP email delivery failed for',p.email)}).catch(()=>console.error('OTP email error'));
 });
 app.post('/api/auth/verify-otp',authLimit,async(req,res)=>{
  const {email,code}=z.object({email:z.string().trim().toLowerCase().email().max(254),code:z.string().trim().regex(/^\d{6}$/,'Enter the 6-digit code.')}).strict().parse(req.body);
@@ -135,9 +134,8 @@ app.post('/api/auth/resend-otp',authLimit,async(req,res)=>{
  const code=String(randomInt(100000,1000000));
  rec.codeHash=digest(code);rec.attempts=0;rec.expiresAt=new Date(Date.now()+10*60_000);
  await rec.save();
- const sent=await sendMail({name:rec.name,email:rec.email},otpMail(brand(origin),rec.name,code,10));
- if(!sent)throw fail(502,'Could not resend verification code. Try again shortly.');
- res.json({ok:true,message:'A fresh 6-digit verification code has been sent to '+rec.email});
+ res.json({ok:true,message:'A fresh 6-digit verification code is on its way to '+rec.email});
+ void sendMail({name:rec.name,email:rec.email},otpMail(brand(origin),rec.name,code,10)).then(ok=>{if(!ok)console.error('OTP resend failed for',rec.email)}).catch(()=>console.error('OTP resend error'));
 });
 const dummy=await hashPassword('not-a-real-account-password');
 app.post('/api/auth/login',authLimit,async(req,res)=>{const p=loginSchema.parse(req.body),u=await User.findOne({email:p.email});const valid=await verifyPassword(p.password,u?.passwordHash??dummy);if(!u||!valid)throw fail(401,'Incorrect email or password.');await login(res,u,req)});
