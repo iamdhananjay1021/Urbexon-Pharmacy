@@ -7,14 +7,15 @@ import rateLimit from 'express-rate-limit';
 import {z,ZodError} from 'zod';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {User,Session,Store,Billing,BillingAudit,PasswordReset,GatewayPlan,Callback,Visit,StockAlert} from './models.js';
+import {User,Session,Store,Billing,BillingAudit,PasswordReset,EmailOtp,GatewayPlan,Callback,Visit,StockAlert} from './models.js';
 import {checkDomain,getDomain,isPlatformHost,removeDomain,setDomain,slugForDomain} from './custom-domain.js';
 import {classifyHost,reservedSlugs,type HostRoute} from './domain.js';
 import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,verifyPayment,refreshBilling,cancelBilling,changePlan,getInvoices,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
 import {saveBillingDetails,resendInvoiceEmail} from './invoices.js';
 import {signupSchema,loginSchema,forgotPasswordSchema,resetPasswordSchema,storeSchema,stockSchema,versionSchema,publishIssues,slugSchema} from './validation.js';
 import {brand,mailReady,sendMail} from './mail.js';
-import {welcomeMail,resetMail,passwordChangedMail} from './mail-core.js';
+import {welcomeMail,resetMail,passwordChangedMail,otpMail} from './mail-core.js';
+import {randomInt,timingSafeEqual} from 'node:crypto';
 import {hashPassword,verifyPassword,token,digest} from './security.js';
 import {firebaseConfig,googleUser} from './google.js';
 import adminRouter,{requireAdmin,requireOwner} from './admin.js';
@@ -93,7 +94,50 @@ app.get('/api/config',async(req,res)=>{
  res.json({adminOrigin:origin,baseDomain:baseDomain||null,tenantSlug,unknownHost,...(route.kind==='admin'?{billing:await billingConfig(),cloudinaryEnabled:cloudinaryEnabled(),firebase:firebaseConfig(),supportPhone:(process.env.SUPPORT_PHONE??'').trim()||null,supportEmail:(process.env.SUPPORT_EMAIL??'').trim()||null,businessAddress:(process.env.BUSINESS_ADDRESS??'').trim()||null,legalName:(process.env.BILLING_LEGAL_NAME??'').trim()||'Urbexon Software Solutions LLP'}:{})});
 });
 app.post('/api/callbacks',rateLimit({windowMs:10*60_000,limit:20,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again in a few minutes.'}}),requestCallback);
-app.post('/api/auth/register',authLimit,async(req,res)=>{const p=signupSchema.parse(req.body);const u=await User.create({name:p.name,email:p.email,passwordHash:await hashPassword(p.password)});await login(res,u,req)});
+app.post('/api/auth/register',authLimit,async(req,res)=>{
+ const p=signupSchema.parse(req.body);
+ if(await User.exists({email:p.email}))throw fail(409,'An account with this email already exists.');
+ const passwordHash=await hashPassword(p.password);
+ if(!mailReady()){
+  const u=await User.create({name:p.name,email:p.email,passwordHash});
+  await login(res,u,req);
+  return;
+ }
+ const code=String(randomInt(100000,1000000));
+ const expiresAt=new Date(Date.now()+10*60_000);
+ await EmailOtp.findOneAndUpdate({email:p.email},{$set:{name:p.name,passwordHash,codeHash:digest(code),attempts:0,expiresAt}},{upsert:true,new:true});
+ const sent=await sendMail({name:p.name,email:p.email},otpMail(brand(origin),p.name,code,10));
+ if(!sent)throw fail(502,'Could not send verification code. Please try again in a moment.');
+ res.json({otpRequired:true,email:p.email,message:'A 6-digit verification code has been sent to '+p.email});
+});
+app.post('/api/auth/verify-otp',authLimit,async(req,res)=>{
+ const {email,code}=z.object({email:z.string().trim().toLowerCase().email().max(254),code:z.string().trim().regex(/^\d{6}$/,'Enter the 6-digit code.')}).strict().parse(req.body);
+ const rec=await EmailOtp.findOne({email});
+ if(!rec||rec.expiresAt.getTime()<=Date.now()){if(rec)await EmailOtp.deleteOne({_id:rec._id});throw fail(400,'Verification code expired. Please request a new code.')}
+ if(rec.attempts>=5){await EmailOtp.deleteOne({_id:rec._id});throw fail(429,'Too many incorrect attempts. Please sign up again.')}
+ const a=Buffer.from(digest(code),'hex'),b=Buffer.from(rec.codeHash,'hex');
+ if(a.length!==b.length||!timingSafeEqual(a,b)){
+  await EmailOtp.updateOne({_id:rec._id},{$inc:{attempts:1}});
+  throw fail(400,'Incorrect verification code. Please check and try again.');
+ }
+ await EmailOtp.deleteOne({_id:rec._id});
+ const exists=await User.findOne({email});
+ if(exists)throw fail(409,'An account with this email already exists. Please sign in.');
+ const u=await User.create({name:rec.name,email:rec.email,passwordHash:rec.passwordHash});
+ await login(res,u,req);
+});
+app.post('/api/auth/resend-otp',authLimit,async(req,res)=>{
+ const {email}=z.object({email:z.string().trim().toLowerCase().email().max(254)}).strict().parse(req.body);
+ const rec=await EmailOtp.findOne({email});
+ if(!rec)throw fail(404,'No pending signup found. Please enter your details again.');
+ if(!mailReady())throw fail(503,'Email service unavailable right now.');
+ const code=String(randomInt(100000,1000000));
+ rec.codeHash=digest(code);rec.attempts=0;rec.expiresAt=new Date(Date.now()+10*60_000);
+ await rec.save();
+ const sent=await sendMail({name:rec.name,email:rec.email},otpMail(brand(origin),rec.name,code,10));
+ if(!sent)throw fail(502,'Could not resend verification code. Try again shortly.');
+ res.json({ok:true,message:'A fresh 6-digit verification code has been sent to '+rec.email});
+});
 const dummy=await hashPassword('not-a-real-account-password');
 app.post('/api/auth/login',authLimit,async(req,res)=>{const p=loginSchema.parse(req.body),u=await User.findOne({email:p.email});const valid=await verifyPassword(p.password,u?.passwordHash??dummy);if(!u||!valid)throw fail(401,'Incorrect email or password.');await login(res,u,req)});
 app.post('/api/auth/google',authLimit,async(req,res)=>{await login(res,await googleUser(req),req)});

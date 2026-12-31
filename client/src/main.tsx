@@ -24,9 +24,12 @@ function Field({label,children,hint}:{label:string;children:ReactNode;hint?:stri
 function Btn({children,kind='primary',...props}:React.ButtonHTMLAttributes<HTMLButtonElement>&{kind?:string}){return <button className={'btn '+kind} {...props}>{children}</button>}
 const fmtErr=(e:unknown)=>e instanceof Error?e.message:'Something went wrong.';
 function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initialMode?:'login'|'signup';onBack?:()=>void}){
+ const toast=useToast();
  const resetToken=new URLSearchParams(window.location.search).get('reset')??'';
- const [mode,setMode]=useState<'login'|'signup'|'forgot'|'reset'>(resetToken?'reset':initialMode);
+ const [mode,setMode]=useState<'login'|'signup'|'otp'|'forgot'|'reset'>(resetToken?'reset':initialMode);
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[devUrl,setDevUrl]=useState(''),[busy,setBusy]=useState(false),[showPw,setShowPw]=useState(false);
+ const [pendingEmail,setPendingEmail]=useState(''),[otpCode,setOtpCode]=useState(''),[cooldown,setCooldown]=useState(0);
+ useEffect(()=>{if(cooldown<=0)return;const t=window.setTimeout(()=>setCooldown(c=>c-1),1000);return()=>window.clearTimeout(t)},[cooldown]);
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError('');setNotice('');setDevUrl('');
   const f=new FormData(e.currentTarget);
@@ -37,37 +40,66 @@ function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initial
    }else if(mode==='reset'){
     const r=await api<{ok:boolean;message:string}>('/auth/reset-password','POST',{token:resetToken,password:f.get('password')});
     setNotice(r.message);window.history.replaceState({},'','/');setMode('login');
+   }else if(mode==='otp'){
+    const u=await api<User>('/auth/verify-otp','POST',{email:pendingEmail,code:otpCode.trim()});
+    toast.success('Email verified! Welcome to Urbexon Pharmacy.');
+    onUser(u);
+   }else if(mode==='signup'){
+    const res=await api<(User&{otpRequired?:false})|{otpRequired:true;email:string;message:string}>('/auth/register','POST',{name:f.get('name'),email:f.get('email'),password:f.get('password')});
+    if('otpRequired' in res&&res.otpRequired){
+     setPendingEmail(res.email);setOtpCode('');setCooldown(30);setNotice(res.message);setMode('otp');
+     toast.success('Verification code sent to '+res.email);
+    }else{
+     onUser(res as User);
+    }
    }else{
-    onUser(await api<User>('/auth/'+(mode==='signup'?'register':'login'),'POST',{...(mode==='signup'?{name:f.get('name')}:{}),email:f.get('email'),password:f.get('password')}));
+    onUser(await api<User>('/auth/login','POST',{email:f.get('email'),password:f.get('password')}));
    }
-  }catch(e){setError(fmtErr(e))}finally{setBusy(false)}
+  }catch(e){const m=fmtErr(e);setError(m);toast.error(m)}finally{setBusy(false)}
+ }
+ async function resendOtp(){
+  if(cooldown>0||busy||!pendingEmail)return;
+  setBusy(true);setError('');
+  try{
+   const r=await api<{ok:boolean;message:string}>('/auth/resend-otp','POST',{email:pendingEmail});
+   setNotice(r.message);setCooldown(30);toast.success(r.message);
+  }catch(e){const m=fmtErr(e);setError(m);toast.error(m)}finally{setBusy(false)}
  }
  const signup=mode==='signup';
- return <div className="ax-bg">{busy&&(mode==='login'||mode==='signup')&&<Loader overlay label={mode==='signup'?'Creating your account…':'Signing you in…'}/>}
+ return <div className="ax-bg">{busy&&(mode==='login'||mode==='signup'||mode==='otp')&&<Loader overlay label={mode==='otp'?'Verifying code…':mode==='signup'?'Sending verification code…':'Signing you in…'}/>}
   <div className="ax-card">
    <div className="ax-left">
     <div className="ax-top">
-     {(mode==='forgot'||onBack)&&<button type="button" className="ax-back" onClick={()=>{if(mode==='forgot'){setMode('login');setError('');setNotice('');setDevUrl('')}else onBack?.()}}><ArrowLeft size={16}/> Back</button>}
+     {(mode==='forgot'||mode==='otp'||onBack)&&<button type="button" className="ax-back" onClick={()=>{if(mode==='otp'){setMode('signup');setError('');setNotice('')}else if(mode==='forgot'){setMode('login');setError('');setNotice('');setDevUrl('')}else onBack?.()}}><ArrowLeft size={16}/> Back</button>}
      {onBack?<button type="button" className="ax-home" onClick={onBack} aria-label="Back to home"><Logo/></button>:<div className="ax-home static"><Logo/></div>}
     </div>
     <div className="ax-form-wrap">
-     <h1>{mode==='signup'?'Create account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Login'}</h1>
-     <p className="ax-sub">{mode==='signup'?'Join the Urbexon Pharmacy Platform':mode==='forgot'?'Enter your email to get a reset link':mode==='reset'?'Set a strong password (12+ characters)':'Welcome to Urbexon Pharmacy Platform'}</p>
+     <h1>{mode==='otp'?'Verify your email':mode==='signup'?'Create account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Login'}</h1>
+     <p className="ax-sub">{mode==='otp'?`Enter the 6-digit code sent to ${pendingEmail}`:mode==='signup'?'Join the Urbexon Pharmacy Platform':mode==='forgot'?'Enter your email to get a reset link':mode==='reset'?'Set a strong password (12+ characters)':'Welcome to Urbexon Pharmacy Platform'}</p>
      {(mode==='login'||mode==='signup')&&<GoogleButton signup={signup} onUser={onUser} onError={setError}/>}
      <form onSubmit={submit} className="ax-form">
       <ErrorBox error={error}/>
       {notice&&<div className="notice success" role="status"><Check size={17}/><span>{notice}</span></div>}
       {devUrl&&<div className="notice"><a className="text-link" href={devUrl}>Open dev reset link</a></div>}
-      {signup&&<div className="ax-input"><UserIcon size={16}/><input name="name" required maxLength={100} placeholder="Your full name" autoComplete="name"/></div>}
-      {mode!=='reset'&&<div className="ax-input"><Mail size={16}/><input name="email" type="email" required placeholder="Username or email" autoComplete="email"/></div>}
-      {mode!=='forgot'&&<div className="ax-input"><Lock size={16}/><input name="password" type={showPw?'text':'password'} required minLength={signup||mode==='reset'?12:1} maxLength={128} placeholder={signup||mode==='reset'?'Password (12+ characters)':'Password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/><button type="button" className="ax-eye" aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)}>{showPw?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>}
-      {mode==='login'&&<div className="ax-forgot-row"><button type="button" className="ax-link" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot password?</button></div>}
-      <button className="ax-btn" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Create account':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Login'}</button>
+      {mode==='otp'?<>
+       <div className="ax-input ax-otp-input"><ShieldCheck size={16}/><input name="code" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} pattern="\d{6}" value={otpCode} onChange={e=>setOtpCode(e.target.value.replace(/[^0-9]/g,'').slice(0,6))} placeholder="Enter 6-digit OTP" autoFocus/></div>
+       <button className="ax-btn" disabled={busy||otpCode.length!==6}>{busy?'Verifying…':'Verify & create account'}</button>
+       <div className="ax-forgot-row" style={{justifyContent:'space-between',marginTop:8}}>
+        <button type="button" className="ax-link" onClick={()=>{setMode('signup');setError('');setNotice('')}}>Change email</button>
+        <button type="button" className="ax-link" disabled={cooldown>0||busy} onClick={()=>void resendOtp()}>{cooldown>0?`Resend in ${cooldown}s`:'Resend code'}</button>
+       </div>
+      </>:<>
+       {signup&&<div className="ax-input"><UserIcon size={16}/><input name="name" required maxLength={100} placeholder="Your full name" autoComplete="name"/></div>}
+       {mode!=='reset'&&<div className="ax-input"><Mail size={16}/><input name="email" type="email" required placeholder="Username or email" autoComplete="email"/></div>}
+       {mode!=='forgot'&&<div className="ax-input"><Lock size={16}/><input name="password" type={showPw?'text':'password'} required minLength={signup||mode==='reset'?12:1} maxLength={128} placeholder={signup||mode==='reset'?'Password (12+ characters)':'Password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/><button type="button" className="ax-eye" aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)}>{showPw?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>}
+       {mode==='login'&&<div className="ax-forgot-row"><button type="button" className="ax-link" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot password?</button></div>}
+       <button className="ax-btn" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Send verification code':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Login'}</button>
+      </>}
      {signup&&<p className="lg-note">By creating an account you agree to the <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy policy</a>.</p>}
      </form>
-     <p className="ax-switch">
+     {mode!=='otp'&&<p className="ax-switch">
       {mode==='signup'?'Already have an account?':'New to Urbexon?'} <button type="button" className="ax-link" onClick={()=>{setMode(mode==='login'?'signup':'login');setError('');setNotice('');setDevUrl('')}}>{mode==='login'?'Create account':'Login'}</button>
-     </p>
+     </p>}
     </div>
     <p className="ax-foot">Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></p>
    </div>

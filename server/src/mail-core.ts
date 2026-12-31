@@ -69,3 +69,15 @@ export const invoiceMail=(brand:Brand,name:string,inv:{number:string;issuedAt:st
   note:'You can view, download, or print this invoice anytime from your Profile / Subscription section in the dashboard.'
  });
 };
+
+export const otpMail=(brand:Brand,name:string,code:string,minutes=10)=>layout(brand,{
+ subject:`${code} is your Urbexon Pharmacy verification code`,
+ preview:`Your 6-digit verification code is ${code}. Valid for ${minutes} minutes.`,
+ title:'Verify your email address',
+ name,
+ lines:[
+  'Use the 6-digit verification code below to finish creating your Urbexon Pharmacy account:',
+  `Verification code: ${code}`,
+ ],
+ note:`This code expires in ${minutes} minutes. Do not share it with anyone. If you did not try to sign up, you can safely ignore this email.`
+});

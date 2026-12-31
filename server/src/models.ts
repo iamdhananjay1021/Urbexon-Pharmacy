@@ -24,6 +24,9 @@ export const Invoice=mongoose.model('Invoice',invoiceSchema);
 const passwordResetSchema=new Schema({userId:{type:Schema.Types.ObjectId,required:true,index:true},tokenHash:{type:String,required:true,unique:true},expiresAt:{type:Date,required:true},usedAt:{type:Date,default:null}},{timestamps:true});
 passwordResetSchema.index({expiresAt:1},{expireAfterSeconds:0});
 export const PasswordReset=mongoose.model('PasswordReset',passwordResetSchema);
+const emailOtpSchema=new Schema({email:{type:String,required:true,unique:true},name:{type:String,required:true},passwordHash:{type:String,required:true},codeHash:{type:String,required:true},attempts:{type:Number,default:0},expiresAt:{type:Date,required:true}},{timestamps:true});
+emailOtpSchema.index({expiresAt:1},{expireAfterSeconds:0});
+export const EmailOtp=mongoose.model('EmailOtp',emailOtpSchema);
 // One document holds the price and features of every website plan.
 const planSettingsSchema=new Schema({_id:{type:String,required:true},name:{type:String,default:'Plans and pricing'},revision:{type:Number,required:true},tiers:{type:Schema.Types.Mixed,required:true},adminEvents:{type:[adminEventSchema],default:[]}},{timestamps:true});
 export const PlanSettings=mongoose.model('PlanSettings',planSettingsSchema);
