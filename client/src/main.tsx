@@ -77,7 +77,7 @@ function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initial
     </div>
     <div className="ax-form-wrap">
      <h1>{mode==='otp'?'Verify your email':mode==='signup'?'Create account':mode==='forgot'?'Reset password':mode==='reset'?'New password':'Login'}</h1>
-     <p className="ax-sub">{mode==='otp'?`Enter the 6-digit code sent to ${pendingEmail}`:mode==='signup'?'Join the Urbexon Pharmacy Platform':mode==='forgot'?'Enter your email to get a reset link':mode==='reset'?'Set a strong password (12+ characters)':'Welcome to Urbexon Pharmacy Platform'}</p>
+     <p className="ax-sub">{mode==='otp'?`Enter the 6-digit code sent to ${pendingEmail}`:mode==='signup'?'Join the Urbexon Pharmacy Platform':mode==='forgot'?'Enter your email to get a reset link':mode==='reset'?'Set a strong password (8+ characters)':'Welcome to Urbexon Pharmacy Platform'}</p>
      {(mode==='login'||mode==='signup')&&<GoogleButton signup={signup} onUser={onUser} onError={setError}/>}
      <form onSubmit={submit} className="ax-form">
       <ErrorBox error={error}/>
@@ -93,7 +93,7 @@ function Auth({onUser,initialMode='login',onBack}:{onUser:(u:User)=>void;initial
       </>:<>
        {signup&&<div className="ax-input"><UserIcon size={16}/><input name="name" required maxLength={100} placeholder="Your full name" autoComplete="name"/></div>}
        {mode!=='reset'&&<div className="ax-input"><Mail size={16}/><input name="email" type="email" required placeholder="Username or email" autoComplete="email"/></div>}
-       {mode!=='forgot'&&<div className="ax-input"><Lock size={16}/><input name="password" type={showPw?'text':'password'} required minLength={signup||mode==='reset'?12:1} maxLength={128} placeholder={signup||mode==='reset'?'Password (12+ characters)':'Password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/><button type="button" className="ax-eye" aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)}>{showPw?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>}
+       {mode!=='forgot'&&<div className="ax-input"><Lock size={16}/><input name="password" type={showPw?'text':'password'} required minLength={signup||mode==='reset'?8:1} maxLength={128} placeholder={signup||mode==='reset'?'Password (8+ characters)':'Password'} autoComplete={signup||mode==='reset'?'new-password':'current-password'}/><button type="button" className="ax-eye" aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)}>{showPw?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>}
        {mode==='login'&&<div className="ax-forgot-row"><button type="button" className="ax-link" onClick={()=>{setMode('forgot');setError('');setNotice('')}}>Forgot password?</button></div>}
        <button className="ax-btn" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Send verification code':mode==='forgot'?'Send reset link':mode==='reset'?'Update password':'Login'}</button>
       </>}
