@@ -7,7 +7,7 @@ import rateLimit from 'express-rate-limit';
 import {z,ZodError} from 'zod';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {User,Session,Store,Billing,BillingAudit,PasswordReset,EmailOtp,GatewayPlan,Callback,Visit,StockAlert} from './models.js';
+import {User,Session,Store,Billing,BillingAudit,PasswordReset,EmailOtp,ReminderLog,GatewayPlan,Callback,Visit,StockAlert} from './models.js';
 import {checkDomain,getDomain,isPlatformHost,removeDomain,setDomain,slugForDomain} from './custom-domain.js';
 import {classifyHost,reservedSlugs,type HostRoute} from './domain.js';
 import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,verifyPayment,refreshBilling,cancelBilling,changePlan,getInvoices,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
@@ -24,6 +24,7 @@ import {recordEvent,requestAlert,getGrowth,getFeatures,saveExtras,finishAlert,de
 import {canSignIn,canPublishStore,nextSlots} from './admin-core.js';
 import {cloudinaryEnabled,uploadImageToCloudinary} from './cloudinary.js';
 import {startKeepAlive} from './keep-alive.js';
+import {startAutoReminders} from './reminders.js';
 mongoose.set('bufferCommands',false);
 
 const production=process.env.NODE_ENV==='production';
@@ -231,4 +232,4 @@ const publicDir=fileURLToPath(new URL('../../client/dist',import.meta.url));
 app.use(express.static(publicDir,{index:false,maxAge:production?'1h':0}));
 app.get(/.*/, (req,res,next)=>{const route=res.locals.hostRoute as HostRoute;if(route.kind==='tenant'&&req.path!=='/'){if(req.path==='/p/'+route.slug){res.redirect(301,'/');return}res.status(404).send('Page not found');return}res.sendFile(path.join(publicDir,'index.html'),err=>{if(err)next(err)})});
 app.use((err:any,_req:Request,res:Response,_next:NextFunction)=>{if(res.headersSent)return _next(err);if(err instanceof ZodError){res.status(422).json({error:err.issues.map(i=>i.path.join('.')+': '+i.message).join('; ')});return}if(err?.code===11000){res.status(409).json({error:'Email or website address already exists.'});return}const status=Number.isInteger(err.status)&&err.status>=400&&err.status<500?err.status:500;if(status===500)console.error('Request failed:',err?.name??'Error');res.status(status).json({error:status===500?'Something went wrong. Please try again.':status===413?'Request too large. Use smaller images or fewer rows.':err.message??'Invalid request.'})});
-try{await mongoose.connect(process.env.MONGODB_URI??'mongodb://127.0.0.1:27017/urbexon_pharmacy',{serverSelectionTimeoutMS:5000});await Promise.all([User.init(),Session.init(),Store.init(),Billing.init(),BillingAudit.init(),PasswordReset.init(),GatewayPlan.init(),Callback.init(),Visit.init(),StockAlert.init()]);const server=app.listen(Number(process.env.PORT??4000),()=>{console.log('Urbexon API ready');startKeepAlive()});const shutdown=()=>server.close(()=>void mongoose.disconnect().then(()=>process.exit(0)));process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown)}catch(err){console.error('MongoDB connection or startup failed. Check MONGODB_URI and database availability.');process.exit(1)}
+try{await mongoose.connect(process.env.MONGODB_URI??'mongodb://127.0.0.1:27017/urbexon_pharmacy',{serverSelectionTimeoutMS:5000});await Promise.all([User.init(),Session.init(),Store.init(),Billing.init(),BillingAudit.init(),PasswordReset.init(),EmailOtp.init(),ReminderLog.init(),GatewayPlan.init(),Callback.init(),Visit.init(),StockAlert.init()]);const server=app.listen(Number(process.env.PORT??4000),()=>{console.log('Urbexon API ready');startKeepAlive();startAutoReminders()});const shutdown=()=>server.close(()=>void mongoose.disconnect().then(()=>process.exit(0)));process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown)}catch(err){console.error('MongoDB connection or startup failed. Check MONGODB_URI and database availability.');process.exit(1)}

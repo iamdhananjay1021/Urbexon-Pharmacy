@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {User,Session,Store,Billing,BillingAudit,Callback,PlanSettings,Invoice,Visit,StockAlert} from './models.js';
 import {brand,mailReady,sendMail} from './mail.js';
 import {reminderMail} from './mail-core.js';
+import {runAutoReminders} from './reminders.js';
 import {getPlanSettings,savePlanSettings} from './plans.js';
 import {automaticDomains,detachDomain} from './custom-domain.js';
 import {effectiveStoreState,escapeRegex,isAdmin,revisionFilter} from './admin-core.js';
@@ -316,6 +317,10 @@ admin.post('/reminders/send',async(req,res)=>{
   await Store.updateOne({_id:new mongoose.Types.ObjectId(storeId)},{$push:{adminEvents:{$each:[event(res,'reminder_sent',subject||'Admin reminder email','none','sent')],$slice:-500}}});
  }
  res.json({ok:true,sent,failed,skipped,total:unique.length});
+});
+admin.post('/reminders/run-auto',async(_req,res)=>{
+ const result=await runAutoReminders();
+ res.json({ok:true,...result});
 });
 admin.get('/audit',async(req,res)=>{
  const {page,q}=pagination.parse(req.query);const match=q?{action:new RegExp(escapeRegex(q),'i')}:{};
