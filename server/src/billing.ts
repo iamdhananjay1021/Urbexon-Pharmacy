@@ -43,7 +43,7 @@ async function requireOwned(req:Request,res:Response){const id=String(req.params
 /** A free plan given by the super-admin. It counts like a paid term that ends at `until`. */
 export const grantOf=(grant:any):{tier:TierId;until:Date}|null=>{const until=new Date(grant?.until??NaN);return grant&&isTier(grant.tier)&&Number.isFinite(until.getTime())?{tier:grant.tier,until}:null};
 const activeGrant=(grant:any)=>{const g=grantOf(grant);return g&&subscriptionAccess(g.until,billingGraceDays).allowedWithGrace?{tier:g.tier,until:g.until}:null};
-const respond=async(b:any,storeId:unknown)=>({config:await billingConfig(),billing:summary(current_(b)),grant:activeGrant((await Store.findById(storeId).select('grant').lean() as any)?.grant)});
+const respond=async(b:any,storeId:unknown)=>{const st=await Store.findById(storeId).select('grant profile.template').lean() as any;return {config:await billingConfig(),billing:summary(current_(b)),grant:activeGrant(st?.grant),storeTemplate:st?.profile?.template??null}};
 const highest=(tiers:TierId[]):TierId|null=>tiers.sort((a,b)=>tierIds.indexOf(b)-tierIds.indexOf(a))[0]??null;
 /** The best plan a pharmacy holds now, from its subscription or a free grant. */
 async function entitlement(storeId:unknown){
@@ -97,7 +97,14 @@ export async function reconcileSubscription(providerId:string,attemptHint?:strin
   const paidUntil=paidThrough(old.paidUntil??null,r,old.creditedCount);
   const creditedCount=(paidUntil?.getTime()??0)>(old.paidUntil?.getTime()??0)?r.paid_count:old.creditedCount;
   const next=await Billing.findOneAndUpdate({_id:old._id,attempt:old.attempt,revision:old.revision},{$set:{providerId,status:r.status,checkoutUrl:safeCheckoutUrl(r.short_url)||old.checkoutUrl,paidUntil,creditedCount,paidCount:Math.max(old.paidCount,r.paid_count),paymentMethod:typeof r.payment_method==='string'?r.payment_method:old.paymentMethod??null,cancelRequested:terminal.has(r.status)?false:old.cancelRequested,...(switched?{tier:old.pendingTier,plan:old.pendingPlan,planId:old.pendingPlanId,amount:old.pendingAmount,pendingTier:null,pendingPlan:null,pendingPlanId:null,pendingAmount:null,pendingPlanEffectiveAt:null}:{})},$inc:{revision:1}},{new:true}).lean();
-  if(next){await ensureInvoices(next);return next}
+  if(next){
+   // Automatically align the store's design template with the newly paid/switched subscription tier.
+   if(isTier(next.tier)&&(switched||creditedCount>old.creditedCount)&&hasPaidAccess(next.paidUntil)){
+    await Store.updateOne({_id:next.storeId,'profile.template':{$ne:next.tier}},{$set:{'profile.template':next.tier},$inc:{version:1}}).catch(()=>{});
+   }
+   await ensureInvoices(next);
+   return next;
+  }
  }
  throw fail(409,'Subscription changed during refresh. Retry.');
 }

@@ -1,7 +1,7 @@
 import {Router,type Request,type Response,type NextFunction} from 'express';
 import mongoose from 'mongoose';
 import {z} from 'zod';
-import {User,Session,Store,Billing,BillingAudit,Callback,PlanSettings} from './models.js';
+import {User,Session,Store,Billing,BillingAudit,Callback,PlanSettings,Invoice,Visit,StockAlert} from './models.js';
 import {getPlanSettings,savePlanSettings} from './plans.js';
 import {automaticDomains,detachDomain} from './custom-domain.js';
 import {effectiveStoreState,escapeRegex,isAdmin,revisionFilter} from './admin-core.js';
@@ -16,11 +16,15 @@ const paise=z.number().int().min(100).max(100_000_00).refine(v=>v%100===0,'Use w
 const tierInput=z.object({monthly:paise,annual:paise,customDomain:z.boolean(),report:z.boolean(),qr:z.boolean(),alerts:z.boolean(),offers:z.boolean(),openStatus:z.boolean()}).strict();
 const plansInput=z.object({revision:z.number().int().nonnegative(),tiers:z.object({starter:tierInput,pro:tierInput,premium:tierInput}).strict(),reason:z.string().trim().min(5).max(500)}).strict();
 const domainInput=z.object({host:z.string().max(253),action:z.enum(['activate','remove']),reason:z.string().trim().min(5).max(500)}).strict();
+const grantInput=z.object({tier:z.enum(['starter','pro','premium','none']),until:z.string().optional(),reason:z.string().trim().min(5).max(500)}).strict();
+const reasonOnly=z.object({reason:z.string().trim().min(5).max(500)}).strict();
+const csvCell=(v:unknown)=>{const s=String(v??'').replace(/[\r\n]+/g,' ');return /[",]/.test(s)?`"${s.replaceAll('"','""')}"`:s};
+const toCsv=(headers:string[],rows:unknown[][])=>[headers.map(csvCell).join(','),...rows.map(r=>r.map(csvCell).join(','))].join('\n');
 const limit=20;
 const idOf=(req:Request)=>{const id=String(req.params.id);if(!/^[0-9a-f]{24}$/i.test(id))throw fail(404,'Record not found.');return new mongoose.Types.ObjectId(id)};
 const event=(res:Response,action:string,reason:string,before:string,after:string)=>({actor:res.locals.user._id,actorName:res.locals.user.name,action,reason,before,after,at:new Date()});
 const asUser=(u:any)=>({id:String(u._id),name:u.name,email:u.email,role:u.role??'owner',disabled:!!u.disabledAt,disableReason:u.disableReason??'',revision:u.revision??0,createdAt:u.createdAt});
-const asStore=(s:any)=>({id:String(s._id),ownerId:String(s.owner),ownerName:s.ownerInfo?.[0]?.name??'Unknown',ownerEmail:s.ownerInfo?.[0]?.email??'',slug:s.slug,customDomain:s.customDomain?.host?{host:s.customDomain.host,status:s.customDomain.status}:null,name:s.profile?.name??'',state:effectiveStoreState(s.moderation,!!s.hasPublished),published:!!s.hasPublished,moderation:s.moderation??'active',moderationReason:s.moderationReason??'',review:s.review??'pending',reviewReason:s.reviewReason??'',stockCount:s.stockCount??0,stockUpdatedAt:s.stockUpdatedAt,publishedAt:s.publishedAt,version:s.version??0,createdAt:s.createdAt});
+const asStore=(s:any)=>({id:String(s._id),ownerId:String(s.owner),ownerName:s.ownerInfo?.[0]?.name??'Unknown',ownerEmail:s.ownerInfo?.[0]?.email??'',phone:s.profile?.phone??'',whatsapp:s.profile?.whatsapp??'',publicEmail:s.profile?.email??'',slug:s.slug,template:s.profile?.template??'premium',grant:s.grant??null,customDomain:s.customDomain?.host?{host:s.customDomain.host,status:s.customDomain.status}:null,name:s.profile?.name??'',state:effectiveStoreState(s.moderation,!!s.hasPublished),published:!!s.hasPublished,moderation:s.moderation??'active',moderationReason:s.moderationReason??'',review:s.review??'pending',reviewReason:s.reviewReason??'',stockCount:s.stockCount??0,stockUpdatedAt:s.stockUpdatedAt,publishedAt:s.publishedAt,version:s.version??0,createdAt:s.createdAt});
 export function requireAdmin(_req:Request,res:Response,next:NextFunction){if(!isAdmin(res.locals.user?.role))throw fail(403,'Super-admin access required.');next()}
 export function requireOwner(_req:Request,res:Response,next:NextFunction){if(isAdmin(res.locals.user?.role))throw fail(403,'Use the super-admin workspace.');next()}
 const admin=Router();
@@ -29,9 +33,9 @@ admin.get('/overview',async(_req,res)=>{
  const now=Date.now();
  const soon=new Date(now+7*86400000);
  const graceCutoff=new Date(now-billingGraceDays*86400000);
- const [owners,disabled,stores,published,suspended,pending,stale,paid,expiringSoon,inGrace,uncertainBilling,callbacks]=await Promise.all([
- User.countDocuments({role:{$ne:'superadmin'}}),User.countDocuments({role:{$ne:'superadmin'},disabledAt:{$ne:null}}),Store.countDocuments(),Store.countDocuments({published:{$ne:null},moderation:{$ne:'suspended'}}),Store.countDocuments({moderation:'suspended'}),Store.countDocuments({review:{$nin:['reviewed','needs_changes']}}),Store.countDocuments({published:{$ne:null},$or:[{'published.stockUpdatedAt':null},{'published.stockUpdatedAt':{$lt:new Date(now-7*86400000)}}]}),Billing.countDocuments({paidUntil:{$gt:new Date(now)}}),Billing.countDocuments({paidUntil:{$gt:new Date(now),$lte:soon}}),billingGraceDays>0?Billing.countDocuments({paidUntil:{$lte:new Date(now),$gt:graceCutoff}}):Promise.resolve(0),Billing.countDocuments({status:{$in:['creating','uncertain']}}),Callback.countDocuments({status:'new'})]);
- res.json({owners,disabled,stores,published,suspended,pending,stale,paid,expiringSoon,inGrace,uncertainBilling,callbacks});
+ const [owners,disabled,stores,published,suspended,pending,stale,paid,expiringSoon,inGrace,uncertainBilling,callbacks,activeGrants,revAgg]=await Promise.all([
+ User.countDocuments({role:{$ne:'superadmin'}}),User.countDocuments({role:{$ne:'superadmin'},disabledAt:{$ne:null}}),Store.countDocuments(),Store.countDocuments({published:{$ne:null},moderation:{$ne:'suspended'}}),Store.countDocuments({moderation:'suspended'}),Store.countDocuments({review:{$nin:['reviewed','needs_changes']}}),Store.countDocuments({published:{$ne:null},$or:[{'published.stockUpdatedAt':null},{'published.stockUpdatedAt':{$lt:new Date(now-7*86400000)}}]}),Billing.countDocuments({paidUntil:{$gt:new Date(now)}}),Billing.countDocuments({paidUntil:{$gt:new Date(now),$lte:soon}}),billingGraceDays>0?Billing.countDocuments({paidUntil:{$lte:new Date(now),$gt:graceCutoff}}):Promise.resolve(0),Billing.countDocuments({status:{$in:['creating','uncertain']}}),Callback.countDocuments({status:'new'}),Store.countDocuments({'grant.until':{$gt:new Date(now)}}),Invoice.aggregate([{$match:{fy:/^\d/}},{$group:{_id:null,total:{$sum:'$data.total'},count:{$sum:1}}}])]);
+ res.json({owners,disabled,stores,published,suspended,pending,stale,paid,expiringSoon,inGrace,uncertainBilling,callbacks,activeGrants,totalRevenuePaise:revAgg[0]?.total??0,invoiceCount:revAgg[0]?.count??0});
 });
 admin.get('/stores',async(req,res)=>{
  const {page,q,status}=pagination.extend({status:z.enum(['all','published','draft','suspended','pending','reviewed','needs_changes','domain_requests']).default('all')}).parse(req.query);
@@ -42,7 +46,7 @@ admin.get('/stores',async(req,res)=>{
  if(status==='domain_requests')match['customDomain.status']='verified';
  if(status==='pending')match.review={$nin:['reviewed','needs_changes']};
  if(status==='reviewed'||status==='needs_changes')match.review=status;
- const [total,rows]=await Promise.all([Store.countDocuments(match),Store.aggregate([{$match:match},{$sort:{createdAt:-1,_id:-1}},{$skip:(page-1)*limit},{$limit:limit},{$project:{owner:1,slug:1,'customDomain.host':1,'customDomain.status':1,'profile.name':1,moderation:1,moderationReason:1,review:1,reviewReason:1,stockUpdatedAt:1,publishedAt:1,version:1,createdAt:1,hasPublished:{$ne:[{$ifNull:['$published',null]},null]},stockCount:{$size:{$ifNull:['$stock',[]]}}}},{$lookup:{from:User.collection.name,localField:'owner',foreignField:'_id',as:'ownerInfo',pipeline:[{$project:{name:1,email:1}}]}}])]);
+ const [total,rows]=await Promise.all([Store.countDocuments(match),Store.aggregate([{$match:match},{$sort:{createdAt:-1,_id:-1}},{$skip:(page-1)*limit},{$limit:limit},{$project:{owner:1,slug:1,grant:1,'customDomain.host':1,'customDomain.status':1,'profile.name':1,'profile.template':1,'profile.phone':1,'profile.whatsapp':1,'profile.email':1,moderation:1,moderationReason:1,review:1,reviewReason:1,stockUpdatedAt:1,publishedAt:1,version:1,createdAt:1,hasPublished:{$ne:[{$ifNull:['$published',null]},null]},stockCount:{$size:{$ifNull:['$stock',[]]}}}},{$lookup:{from:User.collection.name,localField:'owner',foreignField:'_id',as:'ownerInfo',pipeline:[{$project:{name:1,email:1}}]}}])]);
  res.json({items:rows.map(asStore),total,page,limit});
 });
 admin.get('/stores/:id',async(req,res)=>{
@@ -91,8 +95,8 @@ admin.get('/owners',async(req,res)=>{
  const {page,q,status}=pagination.extend({status:z.enum(['all','active','disabled']).default('all')}).parse(req.query);
  const match:Record<string,unknown>={role:{$ne:'superadmin'}};if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{name:regex},{email:regex}]}
  if(status==='active')match.disabledAt=null;if(status==='disabled')match.disabledAt={$ne:null};
- const [total,rows]=await Promise.all([User.countDocuments(match),User.aggregate([{$match:match},{$sort:{createdAt:-1,_id:-1}},{$skip:(page-1)*limit},{$limit:limit},{$project:{name:1,email:1,role:1,disabledAt:1,disableReason:1,revision:1,createdAt:1}},{$lookup:{from:Store.collection.name,localField:'_id',foreignField:'owner',as:'storeCounts',pipeline:[{$count:'count'}]}}])]);
- res.json({items:rows.map(u=>({...asUser(u),storeCount:u.storeCounts?.[0]?.count??0})),total,page,limit});
+ const [total,rows]=await Promise.all([User.countDocuments(match),User.aggregate([{$match:match},{$sort:{createdAt:-1,_id:-1}},{$skip:(page-1)*limit},{$limit:limit},{$project:{name:1,email:1,role:1,disabledAt:1,disableReason:1,revision:1,createdAt:1}},{$lookup:{from:Store.collection.name,localField:'_id',foreignField:'owner',as:'ownerStores',pipeline:[{$project:{'profile.phone':1,'profile.whatsapp':1}}]}}])]);
+ res.json({items:rows.map(u=>{const phones=(u.ownerStores??[]).map((s:any)=>s.profile?.phone).filter(Boolean);const whatsapps=(u.ownerStores??[]).map((s:any)=>s.profile?.whatsapp).filter(Boolean);return {...asUser(u),storeCount:(u.ownerStores??[]).length,phone:phones[0]??'',whatsapp:whatsapps[0]??phones[0]??''}}),total,page,limit});
 });
 admin.post('/owners/:id/status',async(req,res)=>{
  const {revision,action,reason}=accountInput.parse(req.body),id=idOf(req);
@@ -133,6 +137,71 @@ admin.post('/billing/:storeId/reconcile',async(req,res)=>{
  const next=await reconcileSubscription(target,b.attempt);
  if(!next)throw fail(404,'No matching billing record found.');
  res.json({ok:true,status:next.status,paidUntil:next.paidUntil});
+});
+admin.post('/stores/:id/grant',async(req,res)=>{
+ const {tier,until,reason}=grantInput.parse(req.body),id=idOf(req);
+ const s=await Store.findById(id).select('grant profile.template version').lean();if(!s)throw fail(404,'Store not found.');
+ const before=s.grant?.tier?`${s.grant.tier} until ${s.grant.until}`:'none';
+ if(tier==='none'){
+  await Store.updateOne({_id:id},{$unset:{grant:1},$inc:{version:1},$push:{adminEvents:{$each:[event(res,'grant_removed',reason,before,'none')],$slice:-500}}});
+  res.json({ok:true});return;
+ }
+ const untilDate=until?new Date(until+'T23:59:59+05:30'):new Date(Date.now()+30*86400000);
+ if(Number.isNaN(untilDate.getTime())||untilDate.getTime()<=Date.now())throw fail(400,'Choose a future expiry date.');
+ const grant={tier,until:untilDate};
+ await Store.updateOne({_id:id},{$set:{grant,'profile.template':tier},$inc:{version:1},$push:{adminEvents:{$each:[event(res,'grant_set',reason,before,`${tier} until ${untilDate.toISOString().slice(0,10)}`)],$slice:-500}}});
+ res.json({ok:true,grant});
+});
+admin.post('/stores/:id/unpublish',async(req,res)=>{
+ const {reason}=reasonOnly.parse(req.body),id=idOf(req);
+ const s=await Store.findById(id).select('published').lean();if(!s)throw fail(404,'Store not found.');
+ if(!s.published)throw fail(409,'Store is already unpublished.');
+ await Store.updateOne({_id:id},{$set:{published:null},$inc:{version:1},$push:{adminEvents:{$each:[event(res,'force_unpublish',reason,'published','draft')],$slice:-500}}});
+ res.json({ok:true});
+});
+admin.delete('/stores/:id',async(req,res)=>{
+ const id=idOf(req);
+ const s=await Store.findById(id).select('slug profile.name customDomain').lean();if(!s)throw fail(404,'Store not found.');
+ const d=s.customDomain as any;
+ if(d?.host){try{await detachDomain(id,d,{})}catch{/* proceed */}}
+ await Promise.all([Store.deleteOne({_id:id}),Billing.deleteMany({storeId:id}),BillingAudit.deleteMany({storeId:id}),Invoice.deleteMany({storeId:id}),Visit.deleteMany({storeId:id}),StockAlert.deleteMany({storeId:id})]);
+ res.json({ok:true,deleted:s.slug});
+});
+admin.post('/owners/:id/revoke-sessions',async(req,res)=>{
+ const {reason}=reasonOnly.parse(req.body),id=idOf(req);
+ const u=await User.findOne({_id:id,role:{$ne:'superadmin'}}).select('_id').lean();if(!u)throw fail(404,'Owner account not found.');
+ await User.updateOne({_id:id},{$inc:{revision:1},$push:{adminEvents:{$each:[event(res,'revoke_sessions',reason,'active_sessions','revoked')],$slice:-500}}});
+ const del=await Session.deleteMany({userId:id});
+ res.json({ok:true,revoked:del.deletedCount??0});
+});
+admin.get('/invoices',async(req,res)=>{
+ const {page,q}=pagination.parse(req.query);
+ const match:Record<string,unknown>={};
+ if(q){const regex=new RegExp(escapeRegex(q),'i');match.$or=[{number:regex},{providerId:regex},{'data.customer.name':regex},{'data.customer.email':regex},{'data.customer.gstin':regex}]}
+ const [total,rows,rev]=await Promise.all([Invoice.countDocuments(match),Invoice.find(match).sort({issuedAt:-1,seq:-1}).skip((page-1)*limit).limit(limit).lean(),Invoice.aggregate([{$match:{fy:/^\d/}},{$group:{_id:null,total:{$sum:'$data.total'},count:{$sum:1}}}])]);
+ res.json({items:rows.map((i:any)=>({id:String(i._id),number:i.number,fy:i.fy,storeId:String(i.storeId),storeName:i.data?.customer?.name??'',customerEmail:i.data?.customer?.email??'',gstin:i.data?.customer?.gstin??'',description:i.data?.item?.description??'',total:i.data?.total??0,issuedAt:i.issuedAt,emailedAt:i.emailedAt??null,providerId:i.providerId})),total,page,limit,summary:{revenuePaise:rev[0]?.total??0,count:rev[0]?.count??0}});
+});
+admin.get('/export/:kind',async(req,res)=>{
+ const kind=String(req.params.kind);
+ let csv='';
+ if(kind==='stores'){
+  const rows=await Store.find().sort({createdAt:-1}).limit(5000).lean() as any[];
+  csv=toCsv(['Store ID','Name','Slug','Template','Published','Moderation','Review','Licence','Phone','Stock Count','Created'],rows.map(s=>[s._id,s.profile?.name,s.slug,s.profile?.template??'',s.published?'yes':'no',s.moderation,s.review,s.profile?.licenseNumber,s.profile?.phone,(s.stock??[]).length,s.createdAt?.toISOString()??'']));
+ }else if(kind==='owners'){
+  const [rows,stores]=await Promise.all([User.find({role:{$ne:'superadmin'}}).sort({createdAt:-1}).limit(5000).lean() as Promise<any[]>,Store.find().select('owner profile.phone profile.whatsapp').lean() as Promise<any[]>]);
+  const byOwner=new Map<string,{phone:string;whatsapp:string;count:number}>();
+  for(const s of stores){const k=String(s.owner),cur=byOwner.get(k)??{phone:'',whatsapp:'',count:0};cur.count++;if(!cur.phone&&s.profile?.phone)cur.phone=s.profile.phone;if(!cur.whatsapp&&s.profile?.whatsapp)cur.whatsapp=s.profile.whatsapp;byOwner.set(k,cur)}
+  csv=toCsv(['User ID','Name','Email','Phone','WhatsApp','Stores','Status','Disable Reason','Joined'],rows.map(u=>{const c=byOwner.get(String(u._id));return [u._id,u.name,u.email,c?.phone??'',c?.whatsapp??'',c?.count??0,u.disabledAt?'disabled':'active',u.disableReason??'',u.createdAt?.toISOString()??'']}));
+ }else if(kind==='subscriptions'){
+  const rows=await Billing.find().sort({updatedAt:-1}).limit(5000).lean() as any[];
+  csv=toCsv(['Store ID','Provider ID','Tier','Plan','Amount (INR)','Status','Paid Until','Paid Count','Cancel Requested'],rows.map(b=>[b.storeId,b.providerId??'',b.tier??'',b.plan,b.amount?b.amount/100:'',b.status,b.paidUntil?.toISOString()??'',b.paidCount??0,b.cancelRequested?'yes':'no']));
+ }else if(kind==='invoices'){
+  const rows=await Invoice.find().sort({issuedAt:-1}).limit(5000).lean() as any[];
+  csv=toCsv(['Invoice Number','FY','Customer','Email','GSTIN','Total (INR)','Issued At','Emailed At','Provider ID'],rows.map(i=>[i.number,i.fy,i.data?.customer?.name??'',i.data?.customer?.email??'',i.data?.customer?.gstin??'',((i.data?.total??0)/100).toFixed(2),i.issuedAt?.toISOString()??'',i.emailedAt?.toISOString()??'',i.providerId]));
+ }else throw fail(404,'Unknown export type.');
+ res.setHeader('Content-Type','text/csv; charset=utf-8');
+ res.setHeader('Content-Disposition',`attachment; filename="urbexon-${kind}-${new Date().toISOString().slice(0,10)}.csv"`);
+ res.send(csv);
 });
 admin.get('/audit',async(req,res)=>{
  const {page,q}=pagination.parse(req.query);const match=q?{action:new RegExp(escapeRegex(q),'i')}:{};

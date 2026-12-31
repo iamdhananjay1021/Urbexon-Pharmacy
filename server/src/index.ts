@@ -11,7 +11,7 @@ import {User,Session,Store,Billing,BillingAudit,PasswordReset,GatewayPlan,Callba
 import {checkDomain,getDomain,isPlatformHost,removeDomain,setDomain,slugForDomain} from './custom-domain.js';
 import {classifyHost,reservedSlugs,type HostRoute} from './domain.js';
 import {assertBillingConfig,assertCanPublish,billingConfig,getBilling,createBilling,verifyPayment,refreshBilling,cancelBilling,changePlan,getInvoices,isPublicBillingAllowed,handleWebhook,listBillingHistory} from './billing.js';
-import {saveBillingDetails} from './invoices.js';
+import {saveBillingDetails,resendInvoiceEmail} from './invoices.js';
 import {signupSchema,loginSchema,forgotPasswordSchema,resetPasswordSchema,storeSchema,stockSchema,versionSchema,publishIssues,slugSchema} from './validation.js';
 import {brand,mailReady,sendMail} from './mail.js';
 import {welcomeMail,resetMail,passwordChangedMail} from './mail-core.js';
@@ -83,9 +83,13 @@ async function login(res:Response,user:{_id:mongoose.Types.ObjectId,name:string,
 }
 app.get('/api/config',async(req,res)=>{
  const route=res.locals.hostRoute as HostRoute;let tenantSlug=route.kind==='tenant'?route.slug:null,unknownHost=false;
- // Custom domains reach the API through the shared frontend proxy, so the browser reports its own hostname. Only public data depends on it.
+ // Subdomains and custom domains reach the API through the shared frontend proxy, so the browser reports its own hostname. Only public data depends on it.
  const host=typeof req.query.host==='string'?req.query.host.toLowerCase().slice(0,253):'';
- if(route.kind==='admin'&&host&&!isPlatformHost(host)){tenantSlug=await slugForDomain(host);unknownHost=!tenantSlug}
+ if(route.kind==='admin'&&host&&!isPlatformHost(host)){
+  const proxied=baseDomain?classifyHost(host,origin,baseDomain,reservedHosts):{kind:'unknown' as const};
+  if(proxied.kind==='tenant'){tenantSlug=proxied.slug;unknownHost=false}
+  else{tenantSlug=await slugForDomain(host);unknownHost=!tenantSlug}
+ }
  res.json({adminOrigin:origin,baseDomain:baseDomain||null,tenantSlug,unknownHost,...(route.kind==='admin'?{billing:await billingConfig(),cloudinaryEnabled:cloudinaryEnabled(),firebase:firebaseConfig(),supportPhone:(process.env.SUPPORT_PHONE??'').trim()||null,supportEmail:(process.env.SUPPORT_EMAIL??'').trim()||null,businessAddress:(process.env.BUSINESS_ADDRESS??'').trim()||null,legalName:(process.env.BILLING_LEGAL_NAME??'').trim()||'Urbexon Software Solutions LLP'}:{})});
 });
 app.post('/api/callbacks',rateLimit({windowMs:10*60_000,limit:20,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again in a few minutes.'}}),requestCallback);
@@ -171,6 +175,7 @@ app.post('/api/stores/:id/billing/refresh',refreshBilling);
 app.post('/api/stores/:id/billing/cancel',cancelBilling);
 app.post('/api/stores/:id/billing/change-plan',changePlan);
 app.get('/api/stores/:id/billing/invoices',getInvoices);
+app.post('/api/stores/:id/billing/invoices/:number/email',resendInvoiceEmail);
 app.put('/api/stores/:id/billing/details',saveBillingDetails);
 app.get('/api/stores/:id/billing/history',listBillingHistory);
 const publicLimit=(windowMs:number,limit:number)=>rateLimit({windowMs,limit,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try again in a few minutes.'}});

@@ -1,10 +1,11 @@
 import Loader from './Loader';
 import {useEffect,useState,type FormEvent} from 'react';
-import {AlertCircle,Lock,MessageCircle,Phone,Plus,Trash2} from 'lucide-react';
+import {AlertCircle,Lock,MessageCircle,Phone,Plus,Trash2,X} from 'lucide-react';
 import {api} from './api';
 import {dateLabel,type Store} from './types';
 import type {Timing} from './openStatus';
 import type {Offer} from './StoreExtras';
+import {useToast} from './Toast';
 
 export type Features={report:boolean;qr:boolean;alerts:boolean;offers:boolean;openStatus:boolean};
 export type Extras=Timing&{offers:Offer[]};
@@ -52,16 +53,25 @@ export function HoursFields({draft,set}:{draft:Extras;set:(patch:Partial<Extras>
  </>;
 }
 export default function GrowthPanel({store,onUpgrade}:{store:Store;onUpgrade:()=>void}){
- const [data,setData]=useState<Data|null>(null),[draft,setDraft]=useState<Extras|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const toast=useToast();
+ const [data,setData]=useState<Data|null>(null),[draft,setDraft]=useState<Extras|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[delTarget,setDelTarget]=useState<AlertRow|null>(null);
  const base='/stores/'+store.id;
  async function load(keepDraft=false){setError('');try{const d=await api<Data>(base+'/growth');setData(d);if(!keepDraft)setDraft(d.extras)}catch(e){setError(errText(e))}}
  useEffect(()=>{void load()},[store.id]);
  async function save(e:FormEvent){
   e.preventDefault();if(!draft)return;setBusy(true);setError('');setNotice('');
-  try{setDraft(await api<Extras>(base+'/extras','PUT',draft));setNotice(store.published?'Saved. Your website shows it now.':'Saved. It will show once your website is published.')}
-  catch(x){setError(errText(x))}finally{setBusy(false)}
+  try{
+   setDraft(await api<Extras>(base+'/extras','PUT',draft));
+   const msg=store.published?'Saved. Your website shows it now.':'Saved. It will show once your website is published.';
+   setNotice(msg);toast.success(msg);
+  }
+  catch(x){const msg=errText(x);setError(msg);toast.error(msg)}finally{setBusy(false)}
  }
- async function act(path:string,method:'POST'|'DELETE'){setBusy(true);setError('');try{await api(base+path,method,method==='POST'?{}:undefined);await load(true)}catch(x){setError(errText(x))}finally{setBusy(false)}}
+ async function act(path:string,method:'POST'|'DELETE',successMsg:string){
+  setBusy(true);setError('');
+  try{await api(base+path,method,method==='POST'?{}:undefined);await load(true);toast.success(successMsg)}
+  catch(x){const msg=errText(x);setError(msg);toast.error(msg)}finally{setBusy(false)}
+ }
  if(!data||!draft)return <div className="card">{error?<><p role="alert">{error}</p><button type="button" className="btn secondary spaced" onClick={()=>void load()}>Retry</button></>:<Loader/>}</div>;
  const set=(patch:Partial<Extras>)=>{setDraft({...draft,...patch});setNotice('')};
  const f=data.features;
@@ -76,9 +86,9 @@ export default function GrowthPanel({store,onUpgrade}:{store:Store;onUpgrade:()=
     <div className="gp-alert-actions">{a.status==='new'?<>
       <a className="btn secondary" href={'tel:+91'+a.phone}><Phone size={15}/> Call</a>
       <a className="btn secondary" href={waLink(a)} target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> WhatsApp</a>
-      <button type="button" className="btn primary" disabled={busy} onClick={()=>void act('/alerts/'+a.id+'/informed','POST')}>Mark informed</button>
+      <button type="button" className="btn primary" disabled={busy} onClick={()=>void act('/alerts/'+a.id+'/informed','POST','Marked as informed.')}>Mark informed</button>
      </>:<span className="status live"><span/>Informed</span>}
-     <button type="button" className="icon-btn" aria-label={'Delete request for '+a.medicine} disabled={busy} onClick={()=>{if(window.confirm('Delete this request?'))void act('/alerts/'+a.id,'DELETE')}}><Trash2 size={16}/></button>
+     <button type="button" className="icon-btn" aria-label={'Delete request for '+a.medicine} disabled={busy} onClick={()=>setDelTarget(a)}><Trash2 size={16}/></button>
     </div></li>)}</ul>}
   </section>
   <form className="form-stack" onSubmit={save}>
@@ -90,5 +100,12 @@ export default function GrowthPanel({store,onUpgrade}:{store:Store;onUpgrade:()=
    </section>
    {(f.offers||f.openStatus)&&<div className="actions">{notice&&<span className="gp-saved" role="status">{notice}</span>}<button className="btn primary" disabled={busy}>{busy?'Saving…':'Save offers and hours'}</button></div>}
   </form>
+  {delTarget&&<div className="ux-modal-backdrop" role="dialog" aria-modal="true" aria-label="Delete alert" onClick={e=>{if(e.target===e.currentTarget)setDelTarget(null)}}>
+   <div className="ux-modal">
+    <div className="ux-modal-head"><h3>Delete stock alert?</h3><button type="button" className="icon-btn" aria-label="Close" onClick={()=>setDelTarget(null)}><X size={18}/></button></div>
+    <div className="ux-modal-body"><p>Remove the alert request for <strong>{delTarget.medicine}</strong>?</p></div>
+    <div className="ux-modal-foot"><button type="button" className="btn secondary" onClick={()=>setDelTarget(null)}>Cancel</button><button type="button" className="btn danger" onClick={()=>{const id=delTarget.id;setDelTarget(null);void act('/alerts/'+id,'DELETE','Stock alert deleted.')}}>Delete</button></div>
+   </div>
+  </div>}
  </div>;
 }

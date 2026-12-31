@@ -44,3 +44,28 @@ export const resetMail=(brand:Brand,name:string,url:string,minutes:number)=>layo
 export const passwordChangedMail=(brand:Brand,name:string)=>layout(brand,{subject:'Your Urbexon Pharmacy password was changed',preview:'Your password has been updated.',title:'Password changed',name,
  lines:['The password of your account was just changed, and all signed-in devices were signed out.'],button:{label:'Sign in',url:brand.origin+'/login'},
  note:'If this was not you, contact us immediately.'});
+
+export const invoiceMail=(brand:Brand,name:string,inv:{number:string;issuedAt:string;description:string;totalPaise:number;taxablePaise:number;cgstPaise:number;sgstPaise:number;igstPaise:number;percent:number;reference:string;storeId?:string})=>{
+ const fmt=(p:number)=>'INR '+(p/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const url=brand.origin+'/'+(inv.storeId?'?tab=Subscription&store='+encodeURIComponent(inv.storeId):'?tab=Subscription');
+ const lines=[
+  `Thank you for your payment. Your invoice ${inv.number} is ready.`,
+  `Plan: ${inv.description}`,
+  `Date: ${inv.issuedAt}`,
+  ...(inv.percent>0?[
+   `Taxable value: ${fmt(inv.taxablePaise)}`,
+   ...(inv.igstPaise>0?[`IGST (${inv.percent}%): ${fmt(inv.igstPaise)}`]:[`CGST (${inv.percent/2}%): ${fmt(inv.cgstPaise)} · SGST (${inv.percent/2}%): ${fmt(inv.sgstPaise)}`])
+  ]:[]),
+  `Total paid: ${fmt(inv.totalPaise)}`,
+  `Payment reference: ${inv.reference}`
+ ];
+ return layout(brand,{
+  subject:`Invoice ${inv.number} — Urbexon Pharmacy`,
+  preview:`Payment received (${fmt(inv.totalPaise)}). Invoice ${inv.number} is ready.`,
+  title:`Payment received — Invoice ${inv.number}`,
+  name,
+  lines,
+  button:{label:'View & download invoice',url},
+  note:'You can view, download, or print this invoice anytime from your Profile / Subscription section in the dashboard.'
+ });
+};

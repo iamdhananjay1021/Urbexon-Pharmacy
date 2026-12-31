@@ -16,7 +16,7 @@ export const Billing=mongoose.model('Billing',billingSchema);
 const auditSchema=new Schema({storeId:{type:Schema.Types.ObjectId,required:true,index:true},providerId:{type:String,required:true},event:{type:String,required:true},eventId:{type:String,required:true,unique:true},status:{type:String,required:true},paidUntil:{type:Date,default:null},outcome:{type:String,enum:['processed','failed'],default:'processed'},error:{type:String,default:''}},{timestamps:true});
 export const BillingAudit=mongoose.model('BillingAudit',auditSchema);
 // A tax record: written once per paid cycle and never changed.
-const invoiceSchema=new Schema({number:{type:String,required:true,unique:true},fy:{type:String,required:true},seq:{type:Number,required:true},storeId:{type:Schema.Types.ObjectId,required:true},providerId:{type:String,required:true},cycle:{type:Number,required:true},issuedAt:{type:Date,required:true},data:{type:Schema.Types.Mixed,required:true}},{timestamps:true});
+const invoiceSchema=new Schema({number:{type:String,required:true,unique:true},fy:{type:String,required:true},seq:{type:Number,required:true},storeId:{type:Schema.Types.ObjectId,required:true},providerId:{type:String,required:true},cycle:{type:Number,required:true},issuedAt:{type:Date,required:true},emailedAt:{type:Date,default:null},data:{type:Schema.Types.Mixed,required:true}},{timestamps:true});
 invoiceSchema.index({fy:1,seq:1},{unique:true});
 invoiceSchema.index({providerId:1,cycle:1},{unique:true});
 invoiceSchema.index({storeId:1,issuedAt:-1});

@@ -39,6 +39,48 @@ const i18n={
  hi:{home:'होम',stock:'दवा स्टॉक',services:'सेवाएँ',licence:'लाइसेंस',contact:'संपर्क',enquire:'पूछताछ',browse:'स्टॉक देखें',call:'कॉल करें',whatsapp:'व्हाट्सएप',tagline:'हर दिन की सेहत,',closer:'आपके करीब।',editEyebrow:'दैनिक स्वास्थ्य सेवाएँ',editTitle:'हर ज़रूरत के लिए',editEm:'सही देखभाल।',invEyebrow:'लाइव दवा स्टॉक',invTitle:'जरूरी दवाइयाँ,',invEm:'अब आसानी से।',all:'सभी दवाएँ',inStock:'उपलब्ध',outStock:'स्टॉक खत्म',addList:'+ जोड़ें',addedList:'जुड़ी हुई',listBtn:'पूछताछ सूची',sendWa:'WhatsApp पर सूची भेजें',clear:'हटाएँ',disclaimer:(n:string)=>`यह जानकारी ${n} द्वारा दी गई है। यह वेबसाइट ऑनलाइन दवा बिक्री या डिलीवरी नहीं करती।`,srvTitle:'अच्छी देखभाल,',srvEm:'काउंटर से आगे।',trustEyebrow:'विश्वास और लाइसेंस',trustTitle:'प्रमाणित और',trustEm:'विश्वसनीय सेवा।',contactTitle:'हम आपके',contactEm:'बिल्कुल पास हैं।',helpTitle:'हम कैसे मदद करें?',copyLink:'वेबसाइट लिंक कॉपी करें',copied:'लिंक कॉपी हो गया!'}
 };
 
+const DEMO_STORE:PublicData={
+ profile:{
+  name:'Ozas Medical Store',
+  slug:'ozas-medical-store',
+  address:'Shop 14, Station Road, Civil Lines, Prayagraj, Uttar Pradesh 211001',
+  phone:'+91 98765 43210',
+  whatsapp:'919876543210',
+  email:'care@ozasmedical.example',
+  hours:'Mon–Sun · 8:00 AM – 10:30 PM',
+  announcement:'Free blood pressure check every Sunday from 10 AM to 1 PM.',
+  licenseNumber:'UP/ALD/20B/2024/004812',
+  licenseHolder:'Ozas Healthcare & Pharmacy',
+  pharmacist:'R. K. Verma, B.Pharm',
+  registration:'UPPC-48291',
+  photo:'',
+  logo:'',
+  bannerImage:'/default-hero-banner.jpg',
+  hospital:false,
+  theme:'sage',
+  template:'premium',
+  about:'Neighbourhood licensed retail pharmacy offering genuine medicines, pharmacist guidance, and everyday healthcare essentials.'
+ },
+ stock:[
+  {id:'d1',medicine:'Paracetamol 650 mg Tablet',manufacturer:'Sample Pharma',generic:'Paracetamol 650 mg',quantity:48,purchasePrice:null,salePrice:null,image:''},
+  {id:'d2',medicine:'Cetirizine 10 mg Tablet',manufacturer:'Sample Labs',generic:'Cetirizine Hydrochloride',quantity:35,purchasePrice:null,salePrice:null,image:''},
+  {id:'d3',medicine:'Pantoprazole 40 mg Tablet',manufacturer:'Sample Health',generic:'Pantoprazole Sodium',quantity:22,purchasePrice:null,salePrice:null,image:''},
+  {id:'d4',medicine:'ORS Electrolyte Sachet',manufacturer:'Sample Care',generic:'Oral Rehydration Salts',quantity:60,purchasePrice:null,salePrice:null,image:''},
+  {id:'d5',medicine:'Cough Relief Syrup 100 ml',manufacturer:'Sample Formulations',generic:'Dextromethorphan + CPM',quantity:14,purchasePrice:null,salePrice:null,image:''},
+  {id:'d6',medicine:'Antacid Mint Suspension',manufacturer:'Sample Remedies',generic:'Aluminium & Magnesium Hydroxide',quantity:18,purchasePrice:null,salePrice:null,image:''},
+  {id:'d7',medicine:'Calcium + Vitamin D3 Tablet',manufacturer:'Sample Wellness',generic:'Calcium Carbonate 500 mg',quantity:26,purchasePrice:null,salePrice:null,image:''},
+  {id:'d8',medicine:'Digital Thermometer',manufacturer:'Sample Devices',generic:'Fever Monitoring Device',quantity:0,purchasePrice:null,salePrice:null,image:''},
+ ],
+ stockUpdatedAt:new Date().toISOString(),
+ publishedAt:new Date().toISOString(),
+ features:{report:false,alerts:true,qr:true},
+ offers:[
+  {title:'Free BP check',detail:'Every Sunday, 10 AM – 1 PM'},
+  {title:'WhatsApp enquiries',detail:'Check stock before visiting the counter'},
+ ],
+ timing:{openTime:'08:00',closeTime:'22:30',closedDays:[],closedUntil:'',closedNote:''}
+};
+
 export default function PublicStorefront({slug}:{slug:string}){
  const [data,setData]=useState<PublicData|null>(null);
  const [err,setErr]=useState('');
@@ -62,6 +104,14 @@ export default function PublicStorefront({slug}:{slug:string}){
  const toggleEnquiry=(id:string)=>setEnquiryIds(a=>a.includes(id)?a.filter(x=>x!==id):[...a,id]);
 
  useEffect(()=>{
+  const pParam=new URLSearchParams(window.location.search).get('preview');
+  const isPreview=pParam==='starter'||pParam==='pro'||pParam==='premium';
+  if(slug==='demo'&&isPreview){
+   setErr('');
+   setData({...DEMO_STORE,profile:{...DEMO_STORE.profile,template:pParam}});
+   document.title=`${DEMO_STORE.profile.name} | ${pParam.toUpperCase()} Demo`;
+   return;
+  }
   setErr('');setData(null);
   api<PublicData>('/public/'+encodeURIComponent(slug))
    .then(d=>{
@@ -75,7 +125,11 @@ export default function PublicStorefront({slug}:{slug:string}){
     setMeta('property','og:description',desc);
     setMeta('property','og:image',img.startsWith('http')?img:window.location.origin+img);
    })
-   .catch(e=>setErr(e instanceof Error?e.message:'Website unavailable.'));
+   .catch(e=>{
+    if(isPreview){
+     setData({...DEMO_STORE,profile:{...DEMO_STORE.profile,template:pParam}});
+    }else setErr(e instanceof Error?e.message:'Website unavailable.');
+   });
  },[slug]);
 
  if(err)return (
@@ -89,7 +143,9 @@ export default function PublicStorefront({slug}:{slug:string}){
  if(!data)return <Loader full label="Loading pharmacy…"/>;
 
  const p=data.profile;
- const template:WebsiteTemplate=p.template==='starter'||p.template==='pro'||p.template==='premium'?p.template:'premium';
+ const previewParam=new URLSearchParams(window.location.search).get('preview');
+ const previewTemplate:WebsiteTemplate|null=previewParam==='starter'||previewParam==='pro'||previewParam==='premium'?previewParam:null;
+ const template:WebsiteTemplate=previewTemplate??(p.template==='starter'||p.template==='pro'||p.template==='premium'?p.template:'premium');
  const bannerUrl=p.bannerImage||'/default-hero-banner.jpg';
  const isFresh=fresh(data.stockUpdatedAt);
  const phoneTel=p.phone?cleanPhone(p.phone):'';
@@ -283,7 +339,7 @@ export default function PublicStorefront({slug}:{slug:string}){
      </section>
     </main>
 
-    <StoreFooter qr={data.features?.qr} id="contact" p={p} links={simpleLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit="Website by Urbexon"/>
+    <StoreFooter qr={true} id="contact" p={p} links={simpleLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit="Website by Urbexon"/>
     <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={simpleLinks} p={p} phoneTel={phoneTel} wa={generalWa}/>
     {detailModal}
     {legalModal}{alertModal}
@@ -311,17 +367,6 @@ export default function PublicStorefront({slug}:{slug:string}){
       <nav className="pr-nav" aria-label="Store navigation">{proLinks.map(l=><a key={l.id} href={'#'+l.id}>{l.label}</a>)}</nav>
       {menuBtn}
      </div>
-     <div className="pr-wrap pr-header-bar">
-      <div className="pr-search">
-       <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')document.getElementById('stock')?.scrollIntoView({behavior:'smooth'})}} placeholder="Search medicines…" aria-label="Search medicines"/>
-       {q&&<button type="button" aria-label="Clear search" onClick={()=>setQ('')}><X size={15}/></button>}
-       <button type="button" className="pr-search-btn" aria-label="Go to search results" onClick={()=>document.getElementById('stock')?.scrollIntoView({behavior:'smooth'})}><Search size={17}/></button>
-      </div>
-      <a href="#stock" className="pr-count-badge">
-       <Pill size={16}/>
-       <span><strong>{inStockCount}</strong> IN STOCK · {data.stock.length} ITEMS</span>
-      </a>
-     </div>
     </header>
 
     <StoreNotices timing={data.timing} offers={offers}/>
@@ -340,6 +385,20 @@ export default function PublicStorefront({slug}:{slug:string}){
       <img src={bannerUrl} alt={p.name} className="hero-mobile-banner"/>
      </div>
     </section>
+
+    <div className="pr-search-strip">
+     <div className="pr-wrap pr-header-bar">
+      <div className="pr-search">
+       <input ref={searchRef} value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')document.getElementById('stock')?.scrollIntoView({behavior:'smooth'})}} placeholder="Search medicines…" aria-label="Search medicines"/>
+       {q&&<button type="button" aria-label="Clear search" onClick={()=>setQ('')}><X size={15}/></button>}
+       <button type="button" className="pr-search-btn" aria-label="Go to search results" onClick={()=>document.getElementById('stock')?.scrollIntoView({behavior:'smooth'})}><Search size={17}/></button>
+      </div>
+      <a href="#stock" className="pr-count-badge">
+       <Pill size={16}/>
+       <span><strong>{inStockCount}</strong> IN STOCK · {data.stock.length} ITEMS</span>
+      </a>
+     </div>
+    </div>
 
     <main className="pr-wrap pr-main" id="stock">
      {!isFresh&&<div className="wn-warn-banner"><Clock size={16}/> Stock list was last updated on {dateLabel(data.stockUpdatedAt)}. Confirm availability at the store counter.</div>}
@@ -451,7 +510,7 @@ export default function PublicStorefront({slug}:{slug:string}){
      </div>
     </section>
 
-    <StoreFooter qr={data.features?.qr} p={p} links={proLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit={<>Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></>}/>
+    <StoreFooter qr={true} p={p} links={proLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} credit={<>Powered by <a href="https://software.urbexon.in/" target="_blank" rel="noopener noreferrer">Urbexon Software Solutions LLP</a></>}/>
     <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={proLinks} p={p} phoneTel={phoneTel} wa={generalWa}/>
     {detailModal}
     {legalModal}{alertModal}
@@ -716,7 +775,7 @@ export default function PublicStorefront({slug}:{slug:string}){
     </div>
    </section>
 
-   <StoreFooter qr={data.features?.qr} p={p} links={navLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} lang={lang}/>
+   <StoreFooter qr={true} p={p} links={navLinks} phoneTel={phoneTel} wa={generalWa} maps={mapsUrl} onLegal={setLegal} lang={lang}/>
    <StoreMenu open={menuOpen} onClose={()=>setMenuOpen(false)} links={navLinks} p={p} phoneTel={phoneTel} wa={generalWa} lang={lang} onLang={()=>setLang(l=>l==='en'?'hi':'en')}/>
 
    {enquiryItems.length>0&&(
