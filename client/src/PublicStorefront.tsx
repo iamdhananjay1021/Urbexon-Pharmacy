@@ -20,6 +20,7 @@ const waHref=(raw:string,message:string)=>{
 };
 const mapsHref=(address:string)=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address);
 const detectCategory=(r:Stock):string=>{
+ if(r.category&&r.category.trim())return r.category.trim();
  const t=(r.medicine+' '+r.generic).toLowerCase();
  if(/syrup|gel|suspension|drop|spray|liquid/.test(t))return 'Syrups & Gels';
  if(/ors|sachet|electral|hydration|powder/.test(t))return 'ORS & Care';

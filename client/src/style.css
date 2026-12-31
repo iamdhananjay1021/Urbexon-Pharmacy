@@ -2387,6 +2387,36 @@
 .doc-editor-row:last-child{border-bottom:0}
 @media(max-width:760px){.doc-editor-row{grid-template-columns:1fr}}
 
+/* Pro Stock & Category Management */
+.sm-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.sm-kpi{padding:12px 14px;border-radius:12px;border:1.5px solid #dce8e1;background:#fff;text-align:left;cursor:pointer;font:inherit;transition:border-color .15s,box-shadow .15s,transform .12s}
+.sm-kpi:hover{transform:translateY(-1px);border-color:#9ac4b0}
+.sm-kpi span{display:block;font-size:11.5px;font-weight:600;color:#5a7066}
+.sm-kpi strong{display:block;font-size:22px;color:#142821;margin-top:2px}
+.sm-kpi.active{border-color:#125c49;background:#f2faf6;box-shadow:0 0 0 1px #125c49}
+.sm-kpi.good strong{color:#12684d}.sm-kpi.warn strong{color:#b4690e}.sm-kpi.bad strong{color:#b42318}.sm-kpi.exp strong{color:#7c3a8a}
+.sm-cat-card{padding:16px 18px!important}
+.sm-cat-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.sm-cat-head h3{margin:0;font-size:16px}
+.sm-cat-head p{margin:2px 0 0}
+.sm-cat-add{display:flex;gap:8px;align-items:center}
+.sm-cat-add input{min-width:200px;min-height:36px!important;padding:6px 10px!important;font-size:13px}
+.sm-cat-chips{display:flex;flex-wrap:wrap;gap:7px}
+.sm-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid #d5e4dc;background:#f7faf8;color:#274238;font:600 12px inherit;font-family:inherit;cursor:pointer}
+.sm-chip b{font-weight:700;opacity:.7}
+.sm-chip.active{background:#125c49;border-color:#125c49;color:#fff}
+.sm-select{min-width:128px;min-height:36px!important;padding:6px 8px!important;font-size:13px}
+.sm-narrow{min-width:88px!important}
+.sm-exp{min-width:136px!important}
+.sm-exp-cell{display:grid;gap:3px}
+.sm-tag{display:inline-block;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:700;width:fit-content}
+.sm-tag.warn{background:#fef3db;color:#9a5b0a}.sm-tag.bad{background:#fdeaea;color:#b42318}
+.sm-qty{display:inline-flex;align-items:center;border:1px solid #d3e0d9;border-radius:8px;overflow:hidden;background:#fff}
+.sm-qty button{border:0;background:#f3f7f5;color:#125c49;width:28px;height:34px;font-size:16px;font-weight:700;cursor:pointer;line-height:1}
+.sm-qty button:hover{background:#e2f0e8}
+.sm-qty input{border:0!important;box-shadow:none!important;width:62px!important;min-width:54px!important;text-align:center;padding:4px!important;min-height:34px!important}
+@media(max-width:900px){.sm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 /* Super-Admin Revenue Analytics & Reminder Broadcast */
 .adm-analytics-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin:16px 0}
 .adm-mrr{font-size:28px;font-weight:800;color:#125c49;line-height:1.1}
