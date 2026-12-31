@@ -21,7 +21,7 @@ const plansInput=z.object({revision:z.number().int().nonnegative(),tiers:z.objec
 const domainInput=z.object({host:z.string().max(253),action:z.enum(['activate','remove']),reason:z.string().trim().min(5).max(500)}).strict();
 const grantInput=z.object({tier:z.enum(['starter','pro','premium','none']),until:z.string().optional(),reason:z.string().trim().min(5).max(500)}).strict();
 const reasonOnly=z.object({reason:z.string().trim().min(5).max(500)}).strict();
-const csvCell=(v:unknown)=>{const s=String(v??'').replace(/[\r\n]+/g,' ');return /[",]/.test(s)?`"${s.replaceAll('"','""')}"`:s};
+const csvCell=(v:unknown)=>{let s=String(v??'').replace(/[\r\n]+/g,' ');if(/^[=+\-@\t]/.test(s))s="'"+s;return /[",]/.test(s)?`"${s.replaceAll('"','""')}"`:s};
 const toCsv=(headers:string[],rows:unknown[][])=>[headers.map(csvCell).join(','),...rows.map(r=>r.map(csvCell).join(','))].join('\n');
 const limit=20;
 const idOf=(req:Request)=>{const id=String(req.params.id);if(!/^[0-9a-f]{24}$/i.test(id))throw fail(404,'Record not found.');return new mongoose.Types.ObjectId(id)};
